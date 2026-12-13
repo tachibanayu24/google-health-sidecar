@@ -1,5 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Dumbbell, HeartPulse, House, Plus, Scale, Settings, Utensils } from 'lucide-react';
+import {
+  Dumbbell,
+  HeartPulse,
+  House,
+  Plus,
+  Scale,
+  Settings,
+  Stethoscope,
+  Utensils,
+} from 'lucide-react';
 import { lazy, Suspense, useRef, useState } from 'react';
 import {
   createBrowserRouter,
@@ -10,6 +19,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom';
+import { BloodPressureLogSheet } from './components/BloodPressureLogSheet';
 import { BrandLogo } from './components/BrandLogo';
 import { Modal, Sheet } from './components/Overlay';
 import { PullToRefresh } from './components/PullToRefresh';
@@ -238,7 +248,7 @@ function Layout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [chooser, setChooser] = useState(false);
-  const [weightOpen, setWeightOpen] = useState(false);
+  const [sheet, setSheet] = useState<'weight' | 'bloodPressure' | null>(null);
   const qc = useQueryClient();
   const mainRef = useRef<HTMLElement>(null);
   // 編集中フォーム(記録/食事)では誤発火で入力を乱さないよう無効。
@@ -279,12 +289,13 @@ function Layout() {
           onClose={() => setChooser(false)}
           onPick={(v) => {
             setChooser(false);
-            if (v === 'weight') setWeightOpen(true);
+            if (v === 'weight' || v === 'bloodPressure') setSheet(v);
             else navigate(v === 'meal' ? '/meal' : '/record');
           }}
         />
       )}
-      {weightOpen && <WeightLogSheet onClose={() => setWeightOpen(false)} />}
+      {sheet === 'weight' && <WeightLogSheet onClose={() => setSheet(null)} />}
+      {sheet === 'bloodPressure' && <BloodPressureLogSheet onClose={() => setSheet(null)} />}
       <BottomNav
         tab={tab}
         onTab={(v) => navigate(v === 'home' ? '/' : `/${v}`)}
@@ -418,15 +429,16 @@ function LogChooser({
   onPick,
 }: {
   onClose: () => void;
-  onPick: (v: 'record' | 'meal' | 'weight') => void;
+  onPick: (v: 'record' | 'meal' | 'weight' | 'bloodPressure') => void;
 }) {
   return (
     <Sheet onClose={onClose}>
       <h2 className="mb-3 font-display text-lg font-bold tracking-tight">何を記録する?</h2>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <ChooserButton Icon={Dumbbell} label="ワークアウト" onClick={() => onPick('record')} />
         <ChooserButton Icon={Utensils} label="食事" onClick={() => onPick('meal')} />
         <ChooserButton Icon={Scale} label="体重" onClick={() => onPick('weight')} />
+        <ChooserButton Icon={Stethoscope} label="血圧" onClick={() => onPick('bloodPressure')} />
       </div>
     </Sheet>
   );
@@ -445,7 +457,7 @@ function ChooserButton({
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-col items-center gap-2 rounded-2xl border border-line bg-card py-6 font-semibold transition active:scale-[0.98]"
+      className="flex flex-col items-center gap-2 rounded-2xl border border-line bg-card py-5 font-semibold transition active:scale-[0.98]"
     >
       <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent-soft text-accent">
         <Icon className="h-6 w-6" strokeWidth={2.2} />

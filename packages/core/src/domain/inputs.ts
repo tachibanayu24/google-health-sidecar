@@ -70,3 +70,21 @@ export const SaveWorkoutInputSchema = z.object({
     .max(40),
 });
 export type SaveWorkoutInputParsed = z.infer<typeof SaveWorkoutInputSchema>;
+
+/** 血圧の手入力(mmHg / bpm)。DB の CHECK 制約と同じ範囲を入口で弾く。 */
+const BloodPressureFields = z.object({
+  systolicMmhg: z.number().int().min(50).max(300),
+  diastolicMmhg: z.number().int().min(30).max(200),
+  pulseBpm: z.number().int().min(20).max(250).optional(),
+  note: z.string().max(200).optional(),
+  date: isoDate,
+  measuredAtSec: epochSec.optional(),
+  clientRequestId: z.string().min(1).max(64).optional(),
+});
+/** MCP の inputSchema 用(refine 後は .shape が取れないため素の shape を公開)。 */
+export const LogBloodPressureInputShape = BloodPressureFields.shape;
+export const LogBloodPressureInputSchema = BloodPressureFields.refine(
+  (v) => v.systolicMmhg > v.diastolicMmhg,
+  { message: '収縮期(上)は拡張期(下)より大きい値にしてください', path: ['systolicMmhg'] },
+);
+export type LogBloodPressureInput = z.infer<typeof LogBloodPressureInputSchema>;

@@ -97,6 +97,14 @@ export interface BodyLogEntry {
   source: string | null;
   measured_at: number;
 }
+export interface BloodPressureEntry {
+  id: string;
+  measured_at: number;
+  systolic_mmhg: number;
+  diastolic_mmhg: number;
+  pulse_bpm: number | null;
+  note: string | null;
+}
 export interface Today {
   date: string;
   pfc: { kcal: number; p: number; f: number; c: number; salt_g: number; fiber_g: number };

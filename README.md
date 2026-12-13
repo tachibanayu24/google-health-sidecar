@@ -51,6 +51,7 @@ flowchart TB
 | ワークアウト | UI / MCP(`log_workout`) | ✓ `workout_sessions` | ✓ `exercise`(STRENGTH_TRAINING) | ✗ |
 | 食事 | UI / MCP(`log_meal`/`log_preset`/`log_meal_photo`) | ✓ `meals` | ✓ `nutrition-log` ※フラグ依存 | ✗(一方向) |
 | 体重・体脂肪 | UI / MCP(`log_weight`)/ GHデバイス | ✓ `body_metrics` | ✓ `weight` / `body-fat` | ✓(デバイス測定) |
+| 血圧 | UI / MCP(`log_blood_pressure`) | ✓ `blood_pressure_logs` | ✗(GH API に血圧の型なし) | ✗ |
 | 睡眠 | GH デバイス | ✓ `sleep_logs` | ✗ | ✓ read-only |
 | 安静時心拍 / HRV / SpO₂ / VO₂max / 呼吸数 | GH デバイス | ✓ `daily_metrics` | ✗ | ✓ read-only |
 | 歩数 / 消費kcal | GH デバイス | ✓ `daily_metrics`(`steps`/`active_energy_kcal`) | ✗ | ✓ **配線済**(分単位 interval を日次合算, migration 0014) |

@@ -1,6 +1,7 @@
 import {
   aggregateSessionMuscles,
   autocompleteFoods,
+  deleteBloodPressure,
   deleteBodyMetric,
   deleteMeal,
   deleteMealPresetRow,
@@ -8,6 +9,7 @@ import {
   deleteWorkout,
   getActiveNutritionTarget,
   getAllSyncRuns,
+  getBloodPressureByDate,
   getBodyForDate,
   getBodyLogByDate,
   getDailyMetricsByDate,
@@ -35,10 +37,12 @@ import {
   getWeeklyReport,
   getWeeklySummaryNow,
   jstDaysAgo,
+  LogBloodPressureInputSchema,
   LogMealInputSchema,
   type LogWeightInput,
   listMealPresets,
   listWeeklyReports,
+  logBloodPressure,
   logMeal,
   logWeight,
   type MealItemInput,
@@ -281,6 +285,22 @@ api.get('/body-log', async (c) => {
 api.delete('/body-metrics/:id', async (c) => {
   const ctx = makeContext(c.env);
   return c.json(await deleteBodyMetric(ctx, c.req.param('id')));
+});
+
+// 血圧の測定ログ(その日・全行)と削除。D1 のみ(GH API に血圧の型が無い)。
+api.get('/blood-pressure-log', async (c) => {
+  const ctx = makeContext(c.env);
+  const date =
+    c.req.query('date') ?? new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  return c.json({
+    provenance: 'd1_confirmed',
+    date,
+    logs: await getBloodPressureByDate(ctx.db, date),
+  });
+});
+api.delete('/blood-pressure/:id', async (c) => {
+  const ctx = makeContext(c.env);
+  return c.json(await deleteBloodPressure(ctx, c.req.param('id')));
 });
 
 api.get('/muscle-volume', async (c) => {
@@ -566,4 +586,13 @@ api.post('/body/weight', async (c) => {
   }
   const result = await logWeight(ctx, body);
   return c.json(result, 201);
+});
+
+api.post('/body/blood-pressure', async (c) => {
+  const ctx = makeContext(c.env);
+  const parsed = LogBloodPressureInputSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: 'invalid_input', issues: parsed.error.issues.slice(0, 5) }, 400);
+  }
+  return c.json(await logBloodPressure(ctx, parsed.data), 201);
 });
