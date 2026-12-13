@@ -780,8 +780,8 @@ AIが組んだトレーニングメニュー(計画)を保存・参照する。*
 ### 8.13 血圧の手入力【実装済: 2026-12-14】
 
 - **位置づけ**: 家庭用血圧計の測定値を UI(中央+ボタン →「血圧」)と MCP(`log_blood_pressure`)の両方から記録する authoring データ。GH API(v4)に血圧 dataType が無い(`docs/gh-datatypes.md`)ため **D1 のみ**で、push も pull もせず `gh_sync_state` にも登録しない(routines / weekly_reports と同じ WRITE_LOCAL)。
-- **スキーマ(migration 0021 `blood_pressure_logs`)**: `systolic_mmhg` / `diastolic_mmhg`(整数・範囲 CHECK・収縮期 > 拡張期)/ `pulse_bpm`(任意)/ `note`(任意・測定条件)/ `date`(JST)/ `measured_at`(Unix 秒)/ `client_request_id`(一意・冪等)。1日複数回(朝/晩・連続2回)の測定が普通なので日付の一意制約は置かない。
-- **単一書き込みパス**: `services/blood-pressure.ts` の `logBloodPressure` / `deleteBloodPressure`。入力契約は `LogBloodPressureInputSchema`(web `/api/body/blood-pressure` と MCP が共有)。
+- **スキーマ(migration 0021 `blood_pressure_logs`)**: `systolic_mmhg` / `diastolic_mmhg`(整数・範囲 CHECK・収縮期 > 拡張期)/ `pulse_bpm`(任意)/ `note`(任意・測定条件)/ `date`(JST。常に `measured_at` の JST 日付と一致)/ `measured_at`(Unix 秒)/ `client_request_id`(一意・冪等)。1日複数回(朝/晩・連続2回)の測定が普通なので日付の一意制約は置かない。
+- **単一書き込みパス**: `services/blood-pressure.ts` の `logBloodPressure` / `deleteBloodPressure`。入力契約は `LogBloodPressureInputSchema`(web `/api/body/blood-pressure`・入力シート・MCP が共有)。**測定時刻は捏造しない**: 無指定=今、過去の測定は `date`+`timeJst`(JST HH:mm)か `measuredAtSec`。過去日を `date` だけで渡す・`date` と `measuredAtSec` の JST 日付が食い違う・未来の日時は `DomainError`(朝/晩の別が意味を持つため「今」で埋めない)。
 - **読み取り**: からだ画面の「血圧」カード(その日の測定一覧+削除。未測定日は非表示)、MCP `get_day.bloodPressure`。取消は `delete_recent_log`(type=`blood_pressure`・当日/前日)。
 - **未対応**: 推移グラフ、週次レポート/readiness への組み込み、塩分摂取との対比(`docs/enhancements.md` §18)。
 
@@ -966,7 +966,7 @@ google-health-sidecar/
 | `get_personal_records` | `exercise?`, `confirmed_only?` | PR台帳(`record_type, value, unit, rep_bucket, achieved_at, achieved_set_id, is_provisional, pr_basis`)。**PR主張の正**だが確定/暫定を `is_provisional` で必ず区別(§8.2)。`pr_basis ∈ rpe_backed|amrap|failure|rpe_less` | 「PR更新した?」への回答(暫定PRは参考値と明示) |
 | `get_muscle_volume` | `window?`(既定7日), `mode?`(相対/目標基準) | 部位別 `{muscle, actual_sets, volume_kg, target_sets, stimulus, vs_target}`(§8.3) | 弱点部位・週間ボリューム分析 |
 | `get_training_frequency` | `since?` | 種目/部位別の**最終実施日**・頻度・直近セッション一覧(`session_id, date, title, total_volume, exercises`) | 「胸いつ以来?」「今週何回?」 |
-| `get_day` | `date?`(既定今日JST) | その日の食事(PFC合計+明細)・ワークアウトサマリ・体重/睡眠(provenance付) | 日次の俯瞰 |
+| `get_day` | `date?`(既定今日JST) | その日の食事(PFC合計+明細)・ワークアウトサマリ・体重/血圧/睡眠(provenance付) | 日次の俯瞰 |
 | `get_sensing` | `metric`(weight/sleep/hrv/resting_hr/spo2/vo2max…), `range` | センシング時系列。**前日以前=D1確定 / 当日=provider速報(provenance明示)** | 「最近のHRV見て」 |
 | `get_nutrition_log` | `date?`/`range?` | 食事ログ(D1正本のPFC明細) | 食事分析 |
 | `search_exercises` ★解決 | `query`(name_en/name_ja部分一致), `equipment?`,`muscle?`,`favorite?` | 種目候補 `[{id,name_en,name_ja,equipment,laterality,load_basis,is_bodyweight,bw_factor,primary/secondary_muscles,is_custom}]` | 分析の起点。`get_exercise_history` 等のid解決・列挙。bw_factor/load_basisも返すのでAIが§8.1のload_kgを再計算可 |

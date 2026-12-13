@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { invalidateBody } from '../lib/invalidate';
+import { NumberField } from './NumberField';
 import { Sheet } from './Overlay';
 
 /** 体重(+任意で体脂肪)の記録 Sheet。中央+ボタンから開く。GH へ best-effort push(§5.2)。 */
@@ -21,28 +22,8 @@ export function WeightLogSheet({ onClose }: { onClose: () => void }) {
     <Sheet onClose={onClose}>
       <div className="mb-3 font-display text-base font-bold">体重を記録</div>
       <div className="flex gap-3">
-        <label className="flex-1">
-          <span className="mb-1 block text-[11px] font-semibold text-faint">体重 (kg)</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            // biome-ignore lint/a11y/noAutofocus: シート展開直後の主入力にフォーカスは妥当
-            autoFocus
-            value={w ?? ''}
-            onChange={(e) => setW(e.target.value === '' ? null : Number(e.target.value))}
-            className="tnum w-full rounded-xl border border-line bg-paper px-3 py-2.5 text-sm font-semibold outline-none focus:border-accent focus:bg-card"
-          />
-        </label>
-        <label className="flex-1">
-          <span className="mb-1 block text-[11px] font-semibold text-faint">体脂肪 (%) 任意</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            value={bf ?? ''}
-            onChange={(e) => setBf(e.target.value === '' ? null : Number(e.target.value))}
-            className="tnum w-full rounded-xl border border-line bg-paper px-3 py-2.5 text-sm font-semibold outline-none focus:border-accent focus:bg-card"
-          />
-        </label>
+        <NumberField label="体重 (kg)" value={w} onChange={setW} autoFocus />
+        <NumberField label="体脂肪 (%) 任意" value={bf} onChange={setBf} />
       </div>
       <button
         type="button"

@@ -928,7 +928,7 @@ describe('血圧(logBloodPressure / deleteBloodPressure)', () => {
   it('収縮期/拡張期/脈拍を D1 に保存し、measuredAtSec の JST 日付で引ける(GH には送らない)', async () => {
     const provider = new FakeProvider();
     const ctx = makeCtx({ provider, pushInline: true });
-    const measuredAtSec = Math.floor(Date.UTC(2026, 11, 13, 22, 30) / 1000); // JST 12/14 07:30
+    const measuredAtSec = Math.floor(Date.UTC(2026, 5, 13, 22, 30) / 1000); // JST 6/14 07:30
     const r = await logBloodPressure(ctx, {
       systolicMmhg: 118,
       diastolicMmhg: 76,
@@ -936,11 +936,11 @@ describe('血圧(logBloodPressure / deleteBloodPressure)', () => {
       measuredAtSec,
     });
     expect(r.idempotentHit).toBe(false);
-    const rows = await getBloodPressureByDate(ctx.db, '2026-12-14');
+    const rows = await getBloodPressureByDate(ctx.db, '2026-06-14');
     expect(rows).toEqual([
       {
         id: r.id,
-        date: '2026-12-14',
+        date: '2026-06-14',
         measured_at: measuredAtSec,
         systolic_mmhg: 118,
         diastolic_mmhg: 76,
@@ -972,6 +972,61 @@ describe('血圧(logBloodPressure / deleteBloodPressure)', () => {
     await expect(logBloodPressure(ctx, { systolicMmhg: 400, diastolicMmhg: 80 })).rejects.toThrow(
       DomainError,
     );
+  });
+
+  it('date + timeJst で過去日の測定時刻を JST として保存する', async () => {
+    const ctx = makeCtx();
+    const date = jstDatePlusDays(todayJst(), -1);
+    const r = await logBloodPressure(ctx, {
+      systolicMmhg: 135,
+      diastolicMmhg: 85,
+      date,
+      timeJst: '21:30',
+    });
+    const [row] = await getBloodPressureByDate(ctx.db, date);
+    expect(row?.id).toBe(r.id);
+    expect(row?.measured_at).toBe(Date.parse(`${date}T21:30:00+09:00`) / 1000);
+  });
+
+  it('過去日を date だけで渡すと測定時刻を捏造せず弾く', async () => {
+    const ctx = makeCtx();
+    await expect(
+      logBloodPressure(ctx, {
+        systolicMmhg: 120,
+        diastolicMmhg: 80,
+        date: jstDatePlusDays(todayJst(), -1),
+      }),
+    ).rejects.toThrow(DomainError);
+  });
+
+  it('date と measuredAtSec の JST 日付が食い違う・両時刻指定・未来・ミリ秒は弾く', async () => {
+    const ctx = makeCtx();
+    const base = { systolicMmhg: 120, diastolicMmhg: 80 };
+    const now = Math.floor(Date.now() / 1000);
+    const bad = [
+      { ...base, date: jstDatePlusDays(todayJst(), -3), measuredAtSec: now },
+      { ...base, timeJst: '07:00', measuredAtSec: now },
+      { ...base, measuredAtSec: now + 7 * 86400 },
+      { ...base, measuredAtSec: now * 1000 },
+    ];
+    for (const input of bad) {
+      await expect(logBloodPressure(ctx, input)).rejects.toThrow(DomainError);
+    }
+    expect(await ctx.db.raw('SELECT 1 FROM blood_pressure_logs')).toHaveLength(0);
+  });
+
+  it('空白だけの note は null で保存する', async () => {
+    const ctx = makeCtx();
+    const { id } = await logBloodPressure(ctx, {
+      systolicMmhg: 120,
+      diastolicMmhg: 80,
+      note: '  ',
+    });
+    const rows = await ctx.db.raw<{ note: string | null }>(
+      'SELECT note FROM blood_pressure_logs WHERE id=?',
+      id,
+    );
+    expect(rows[0]?.note).toBeNull();
   });
 
   it('deleteBloodPressure: 行を削除し、無い id は deleted=false', async () => {

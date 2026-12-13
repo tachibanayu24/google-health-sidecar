@@ -10,6 +10,7 @@
 import {
   autocompleteFoods,
   type Db,
+  DomainError,
   deleteBloodPressure,
   deleteBodyMetric,
   deleteMeal,
@@ -730,7 +731,7 @@ function registerWriteTools(server: McpServer, env: Env) {
     'log_blood_pressure',
     {
       title: '血圧を記録',
-      description: `家庭用血圧計の測定値を記録する(D1 のみ。Google Health API に血圧の型が無いため GH には送らない=返り値に ghPushed は無い)。引数: systolicMmhg(収縮期=上, mmHg)・diastolicMmhg(拡張期=下, mmHg)は必須、pulseBpm(血圧計が出す脈拍)・note(測定条件。例『起床後』『運動後』)は任意。日付は date 省略時、measuredAtSec があればその JST 日付・無ければ今日(JST)。1日に複数回(朝/晩・連続2回)測るのは普通なので、同日の既存記録があってもそのまま別測定として記録する。返り値は { id, idempotentHit, clientRequestId }。冪等: 同じ測定の再送には clientRequestId を再利用(省略時サーバ生成)。既存 clientRequestId の再送は新規作成せず idempotentHit=true。参照は get_day.bloodPressure、訂正は delete_recent_log(type=blood_pressure)→ 再記録。注意: 診断はしない(値の傾向と塩分摂取などの文脈提示に留める)。`,
+      description: `家庭用血圧計の測定値を記録する(D1 のみ。Google Health API に血圧の型が無いため GH には送らない=返り値に ghPushed は無い)。引数: systolicMmhg(収縮期=上, mmHg)・diastolicMmhg(拡張期=下, mmHg)は必須、pulseBpm(血圧計が出す脈拍)・note(測定条件。例『起床後』『運動後』)は任意。測定時刻: 何も渡さなければ今(今日 JST)。過去の測定は date + timeJst(JST の HH:mm。例 date=昨日, timeJst='21:30')か measuredAtSec(Unix 秒。ミリ秒ではない)で渡す。過去日を date だけで渡すと時刻が分からないので記録せずエラーを返す(時刻を本人に確認する。朝/晩の別が意味を持つため推測で埋めない)。date と measuredAtSec の JST 日付の食い違い・未来の日時もエラー。1日に複数回(朝/晩・連続2回)測るのは普通なので、同日の既存記録があってもそのまま別測定として記録する。返り値は { id, idempotentHit, clientRequestId }。冪等: 同じ測定の再送には clientRequestId を再利用(省略時サーバ生成)。既存 clientRequestId の再送は新規作成せず idempotentHit=true。参照は get_day.bloodPressure、訂正は delete_recent_log(type=blood_pressure)→ 再記録。注意: 診断はしない(値の傾向と塩分摂取などの文脈提示に留める)。`,
       inputSchema: LogBloodPressureInputShape,
       annotations: WRITE_LOCAL,
     },
@@ -739,8 +740,13 @@ function registerWriteTools(server: McpServer, env: Env) {
       const parsed = LogBloodPressureInputSchema.safeParse(args);
       if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? '入力が不正です');
       const clientRequestId = ensureCrid(parsed.data.clientRequestId);
-      const res = await logBloodPressure(ctx, { ...parsed.data, clientRequestId });
-      return ok({ ...res, clientRequestId });
+      try {
+        const res = await logBloodPressure(ctx, { ...parsed.data, clientRequestId });
+        return ok({ ...res, clientRequestId });
+      } catch (e) {
+        if (e instanceof DomainError) return fail(e.message); // 日時の不整合など=入力の直しで解決する失敗
+        throw e;
+      }
     },
   );
 
