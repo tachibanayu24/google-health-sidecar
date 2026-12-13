@@ -777,6 +777,14 @@ AIが組んだトレーニングメニュー(計画)を保存・参照する。*
 - **MCP(4本)**: `get_week_review_data`(固定週の決定的データパック)/ `save_weekly_report`(**読む→ヒアリング→採点→保存**の多段契約・進行中週は reject・週末はサーバ導出・非日曜 weekStart も reject)/ `get_weekly_report` / `get_weekly_reports`。スコアは Claude が description のルーブリックで写像(charter「偽0-100は出さない」との棲み分けは §0.1=Claude 講評の要約値で権威的合成スコアではない)。主観は講評に織り込むが構造化シグナル/スコアの決定的入力にはしない(P2-5 と整合)。
 - **Web `/weekly-reports`**(参照専用): 一覧 → 詳細(5軸スコア+総評+各note+主観+来週フォーカス+snapshot)・画像エクスポート(ShareImageModal)。Home に直近レポートのミニカード導線。既存「今週のまとめ」共有(rolling7日=`WeekRecapImage`)とは別物として共存。
 
+### 8.13 血圧の手入力【実装済: 2026-12-14】
+
+- **位置づけ**: 家庭用血圧計の測定値を UI(中央+ボタン →「血圧」)と MCP(`log_blood_pressure`)の両方から記録する authoring データ。GH API(v4)に血圧 dataType が無い(`docs/gh-datatypes.md`)ため **D1 のみ**で、push も pull もせず `gh_sync_state` にも登録しない(routines / weekly_reports と同じ WRITE_LOCAL)。
+- **スキーマ(migration 0021 `blood_pressure_logs`)**: `systolic_mmhg` / `diastolic_mmhg`(整数・範囲 CHECK・収縮期 > 拡張期)/ `pulse_bpm`(任意)/ `note`(任意・測定条件)/ `date`(JST)/ `measured_at`(Unix 秒)/ `client_request_id`(一意・冪等)。1日複数回(朝/晩・連続2回)の測定が普通なので日付の一意制約は置かない。
+- **単一書き込みパス**: `services/blood-pressure.ts` の `logBloodPressure` / `deleteBloodPressure`。入力契約は `LogBloodPressureInputSchema`(web `/api/body/blood-pressure` と MCP が共有)。
+- **読み取り**: からだ画面の「血圧」カード(その日の測定一覧+削除。未測定日は非表示)、MCP `get_day.bloodPressure`。取消は `delete_recent_log`(type=`blood_pressure`・当日/前日)。
+- **未対応**: 推移グラフ、週次レポート/readiness への組み込み、塩分摂取との対比(`docs/enhancements.md` §18)。
+
 ---
 
 ## 9. UI/UX(PWA)

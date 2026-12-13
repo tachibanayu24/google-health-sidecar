@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { runBatch } from '../db/batch-helpers';
 import { Db } from '../db/client';
 import { ulid } from '../db/ids';
+import { getBloodPressureByDate } from '../db/repositories/blood-pressure';
 import { searchExercises } from '../db/repositories/exercises';
 import {
   getPendingPushes,
@@ -25,7 +26,8 @@ import type {
   ReconcileResult,
 } from '../providers/HealthProvider';
 import { jstDatePlusDays, lastCompletedWeekJst, todayJst } from '../util/date';
-import { ProviderApiError, RateLimitError } from '../util/errors';
+import { DomainError, ProviderApiError, RateLimitError } from '../util/errors';
+import { deleteBloodPressure, logBloodPressure } from './blood-pressure';
 import { deleteBodyMetric, logWeight } from './body';
 import type { AppContext } from './context';
 import { deleteMeal, logMeal, logMealFromPreset, saveMealPreset } from './nutrition';
@@ -919,5 +921,63 @@ describe('isKnownOwnWrite(echo ループ防止=二重計上防止の核)', () =>
     const db = makeTestDb();
     expect(await isKnownOwnWrite(db, undefined, undefined)).toBe(false);
     expect(await isKnownOwnWrite(db, '', '')).toBe(false); // 空文字は null 扱い
+  });
+});
+
+describe('血圧(logBloodPressure / deleteBloodPressure)', () => {
+  it('収縮期/拡張期/脈拍を D1 に保存し、measuredAtSec の JST 日付で引ける(GH には送らない)', async () => {
+    const provider = new FakeProvider();
+    const ctx = makeCtx({ provider, pushInline: true });
+    const measuredAtSec = Math.floor(Date.UTC(2026, 11, 13, 22, 30) / 1000); // JST 12/14 07:30
+    const r = await logBloodPressure(ctx, {
+      systolicMmhg: 118,
+      diastolicMmhg: 76,
+      pulseBpm: 58,
+      measuredAtSec,
+    });
+    expect(r.idempotentHit).toBe(false);
+    const rows = await getBloodPressureByDate(ctx.db, '2026-12-14');
+    expect(rows).toEqual([
+      {
+        id: r.id,
+        date: '2026-12-14',
+        measured_at: measuredAtSec,
+        systolic_mmhg: 118,
+        diastolic_mmhg: 76,
+        pulse_bpm: 58,
+        note: null,
+      },
+    ]);
+    // GH API に血圧 dataType は無い → push も台帳登録もしない。
+    expect(provider.bodyCalls).toHaveLength(0);
+    const ledger = await ctx.db.raw('SELECT 1 FROM gh_sync_state WHERE entity_id=?', r.id);
+    expect(ledger).toHaveLength(0);
+  });
+
+  it('同じ clientRequestId なら二重登録しない(冪等)', async () => {
+    const ctx = makeCtx();
+    const input = { systolicMmhg: 120, diastolicMmhg: 80, clientRequestId: 'bp-1' };
+    const a = await logBloodPressure(ctx, input);
+    const b = await logBloodPressure(ctx, input);
+    expect(b).toEqual({ id: a.id, idempotentHit: true });
+    const n = await ctx.db.raw('SELECT 1 FROM blood_pressure_logs');
+    expect(n).toHaveLength(1);
+  });
+
+  it('収縮期 <= 拡張期 や範囲外は DomainError で弾く', async () => {
+    const ctx = makeCtx();
+    await expect(logBloodPressure(ctx, { systolicMmhg: 80, diastolicMmhg: 80 })).rejects.toThrow(
+      DomainError,
+    );
+    await expect(logBloodPressure(ctx, { systolicMmhg: 400, diastolicMmhg: 80 })).rejects.toThrow(
+      DomainError,
+    );
+  });
+
+  it('deleteBloodPressure: 行を削除し、無い id は deleted=false', async () => {
+    const ctx = makeCtx();
+    const { id } = await logBloodPressure(ctx, { systolicMmhg: 120, diastolicMmhg: 80 });
+    expect(await deleteBloodPressure(ctx, id)).toEqual({ deleted: true });
+    expect(await deleteBloodPressure(ctx, id)).toEqual({ deleted: false });
   });
 });

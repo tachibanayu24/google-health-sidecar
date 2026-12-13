@@ -1,3 +1,4 @@
+export * from './blood-pressure';
 export * from './body';
 export * from './context';
 export * from './insights';

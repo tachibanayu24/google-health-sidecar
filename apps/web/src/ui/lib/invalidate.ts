@@ -28,6 +28,11 @@ export function invalidateBody(qc: QueryClient): void {
   qc.invalidateQueries({ queryKey: ['body-log'] });
 }
 
+/** 血圧の手入力/削除後。その日の測定ログだけが古くなる。 */
+export function invalidateBloodPressure(qc: QueryClient): void {
+  qc.invalidateQueries({ queryKey: ['blood-pressure-log'] });
+}
+
 /** 栄養目標/設定の変更後。 */
 export function invalidateSettings(qc: QueryClient): void {
   qc.invalidateQueries({ queryKey: ['settings'] });

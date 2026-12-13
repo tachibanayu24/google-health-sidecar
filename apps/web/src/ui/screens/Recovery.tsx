@@ -9,6 +9,7 @@ import {
   HeartPulse,
   Moon,
   Scale,
+  Stethoscope,
   Thermometer,
   Trash2,
   Wind,
@@ -20,6 +21,7 @@ import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
 import { Empty, ErrorBox, Loading } from '../components/state';
 import {
   api,
+  type BloodPressureEntry,
   type BodyLogEntry,
   type Readiness,
   type ReadinessContributor,
@@ -33,7 +35,7 @@ import {
   shiftDate,
   todayJst,
 } from '../lib/datetime';
-import { invalidateBody } from '../lib/invalidate';
+import { invalidateBloodPressure, invalidateBody } from '../lib/invalidate';
 import { round } from '../lib/units';
 
 /**
@@ -95,6 +97,7 @@ export function RecoveryScreen({
 
       {readiness.data && <ReadinessCard data={readiness.data} />}
       <BodyLogCard date={date} />
+      <BloodPressureCard date={date} />
       <RecoveryCard sleep={t.sleep} hrv={metric('hrv_rmssd')} rhr={metric('resting_hr')} />
       <DailySensing daily={t.daily} />
     </div>
@@ -177,6 +180,67 @@ function BodyLogRow({ log, onRequestDelete }: { log: BodyLogEntry; onRequestDele
         <Trash2 className="h-4 w-4" strokeWidth={2.2} />
       </button>
     </li>
+  );
+}
+
+// ============ 血圧(その日の測定ログ + 削除。手入力のみ) ============
+function BloodPressureCard({ date }: { date: string }) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ['blood-pressure-log', date],
+    queryFn: () => api.bloodPressureLog(date),
+  });
+  const [confirm, setConfirm] = useState<BloodPressureEntry | null>(null);
+  const del = useMutation({
+    mutationFn: (id: string) => api.deleteBloodPressure(id),
+    onSuccess: () => {
+      invalidateBloodPressure(qc);
+      setConfirm(null);
+    },
+  });
+  const logs = q.data?.logs ?? [];
+  if (logs.length === 0) return null; // その日の測定が無ければ非表示
+  return (
+    <Card title="血圧" right={<Stethoscope className="h-4 w-4 text-faint" strokeWidth={2.2} />}>
+      <ul className="divide-y divide-line/50">
+        {logs.map((l) => (
+          <li key={l.id} className="flex items-center gap-3 py-2">
+            <span className="tnum w-12 shrink-0 text-[11px] font-semibold text-faint">
+              {epochToJstHhmm(l.measured_at)}
+            </span>
+            <div className="flex items-baseline gap-3">
+              <span className="tnum text-sm font-semibold">
+                {l.systolic_mmhg}/{l.diastolic_mmhg}
+                <span className="ml-0.5 text-[11px] font-normal text-muted">mmHg</span>
+              </span>
+              {l.pulse_bpm != null && (
+                <span className="tnum text-sm font-semibold text-muted">
+                  {l.pulse_bpm}
+                  <span className="ml-0.5 text-[11px] font-normal">bpm</span>
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="この測定を削除"
+              onClick={() => setConfirm(l)}
+              className="ml-auto flex h-7 w-7 items-center justify-center rounded-full text-faint transition-colors hover:text-accent [-webkit-tap-highlight-color:transparent]"
+            >
+              <Trash2 className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {confirm && (
+        <DeleteConfirmModal
+          kind="bloodPressure"
+          targetLabel={`${epochToJstHhmm(confirm.measured_at)} ${confirm.systolic_mmhg}/${confirm.diastolic_mmhg}mmHg`}
+          isPending={del.isPending}
+          onConfirm={() => del.mutate(confirm.id)}
+          onCancel={() => setConfirm(null)}
+        />
+      )}
+    </Card>
   );
 }
 

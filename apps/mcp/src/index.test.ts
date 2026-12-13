@@ -27,10 +27,11 @@ const EXPECTED_TOOLS = [
   'search_exercises',
   'autocomplete_foods',
   'get_day',
-  // write(11)
+  // write(12)
   'log_meal',
   'log_workout',
   'log_weight',
+  'log_blood_pressure',
   'set_nutrition_target',
   'get_meal_presets',
   'save_meal_preset',
@@ -49,7 +50,7 @@ const EXPECTED_TOOLS = [
 ];
 
 describe('MCP tool registration contract', () => {
-  it('REGISTRARS は期待35ツールを過不足・重複なく登録する', () => {
+  it('REGISTRARS は期待36ツールを過不足・重複なく登録する', () => {
     const names: string[] = [];
     // registerTool の name だけ記録するモック(コールバックは実行しない=DB/env 不要)。
     const mockServer = { registerTool: (name: string) => names.push(name) };

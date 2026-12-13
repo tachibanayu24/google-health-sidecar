@@ -10,6 +10,7 @@
 import {
   autocompleteFoods,
   type Db,
+  deleteBloodPressure,
   deleteBodyMetric,
   deleteMeal,
   deleteMealPresetRow,
@@ -17,6 +18,8 @@ import {
   deleteWorkout,
   errorMessage,
   getActiveNutritionTarget,
+  getBloodPressureByDate,
+  getBloodPressureById,
   getBodyForDate,
   getBodyMetricById,
   getDailyMetricsByDate,
@@ -47,9 +50,12 @@ import {
   getWeeklySummaryNow,
   getWeekReviewData,
   jstDaysAgo,
+  LogBloodPressureInputSchema,
+  LogBloodPressureInputShape,
   LogMealInputSchema,
   listMealPresets,
   listWeeklyReports,
+  logBloodPressure,
   logMeal,
   logMealFromPreset,
   logWeight,
@@ -140,7 +146,7 @@ function buildServer(env: Env): McpServer {
     { name: 'logbook-mcp', version: '0.9.0' },
     {
       instructions:
-        'Logbook = オーナー1名のボディメイク用ログ(食事/ワークアウト/体重)+ Google Health センシング。\n' +
+        'Logbook = オーナー1名のボディメイク用ログ(食事/ワークアウト/体重/血圧)+ Google Health センシング。\n' +
         '開発者=利用者(オーナー本人)。ツールの不足・誤り・改善要望があれば遠慮なくチャットで伝えてよい(その場で実装・修正される)。\n' +
         '規約: 単位は kg/kcal/g(sodium は mg)、日付は JST の YYYY-MM-DD。種目は search_exercises で id を解決(日本語俗称・略称も可)。\n' +
         '食事は app→D1→GH の一方向(GH から栄養は読まない)。write の ghPushed / delete の ghDeleted は GH 反映の真偽。冪等は clientRequestId を再利用。\n' +
@@ -548,7 +554,7 @@ function registerReadTools(server: McpServer, env: Env) {
     'get_day',
     {
       title: '日次の俯瞰',
-      description: `指定日(date 省略時は今日JST, YYYY-MM-DD)のその日の全データを1度に返す。返り値: nutrition{totals(kcal/P/F/C・fiber/sugar(g)・sodium(mg)の合算), meals(品目明細)}・workouts(その日のセッション)・body(体重/体脂肪%)・sleep(主睡眠の deep/light/rem/awake/efficiency)・sensing(RHR/HRV/SpO2/呼吸/VO2max/歩数/active_energy_kcal)。いつ使うか: 1日の総合評価やエネルギー収支(摂取 vs 消費)に。使い分け: 直近7日の集計は get_weekly_summary、コンディション信号は get_readiness、1種目の時系列は get_exercise_history。注意: 未記録/未取得の項目は null。返り値 sensingProvenance(当日=gh_provisional / 過去日=d1_confirmed)が機械可読の鮮度フラグ。当日指定時 sensing/sleep は Fitbit→GH ミラーで数時間遅れて欠損や暫定値になりうる(前日まではほぼ確定)ので、gh_provisional の欠損を『今日のデータは無い』と権威的事実として断定しないこと。`,
+      description: `指定日(date 省略時は今日JST, YYYY-MM-DD)のその日の全データを1度に返す。返り値: nutrition{totals(kcal/P/F/C・fiber/sugar(g)・sodium(mg)の合算), meals(品目明細)}・workouts(その日のセッション)・body(体重/体脂肪%)・bloodPressure(その日の血圧測定の全件・新しい順。各 {id, measured_at, systolic_mmhg, diastolic_mmhg, pulse_bpm, note}。手入力のみで未測定日は空配列)・sleep(主睡眠の deep/light/rem/awake/efficiency)・sensing(RHR/HRV/SpO2/呼吸/VO2max/歩数/active_energy_kcal)。いつ使うか: 1日の総合評価やエネルギー収支(摂取 vs 消費)に。使い分け: 直近7日の集計は get_weekly_summary、コンディション信号は get_readiness、1種目の時系列は get_exercise_history。注意: 未記録/未取得の項目は null。返り値 sensingProvenance(当日=gh_provisional / 過去日=d1_confirmed)が機械可読の鮮度フラグ。当日指定時 sensing/sleep は Fitbit→GH ミラーで数時間遅れて欠損や暫定値になりうる(前日まではほぼ確定)ので、gh_provisional の欠損を『今日のデータは無い』と権威的事実として断定しないこと。`,
       inputSchema: {
         date: z
           .string()
@@ -600,6 +606,7 @@ function registerReadTools(server: McpServer, env: Env) {
       const sensing = await getDailyMetricsByDate(ctx.db, d);
       // 睡眠サマリ(deep/light/rem/awake/efficiency)。回復分析用。旧 Fitbit MCP の get_sleep 代替。
       const sleep = await getSleepByDate(ctx.db, d);
+      const bloodPressure = await getBloodPressureByDate(ctx.db, d);
       return ok({
         provenance: 'd1_confirmed',
         // 当日は Fitbit→GH ミラー遅延で sensing/sleep が未到達/暫定になりうる(P0-3 正直化)。
@@ -608,6 +615,7 @@ function registerReadTools(server: McpServer, env: Env) {
         nutrition: { totals, meals: mealsOut },
         workouts,
         body,
+        bloodPressure,
         sleep,
         sensing,
       });
@@ -715,6 +723,24 @@ function registerWriteTools(server: McpServer, env: Env) {
       }
       const res = await logWeight(ctx, { entryValue, entryUnit, bodyFatPct, date, measuredAtSec });
       return ok(res);
+    },
+  );
+
+  server.registerTool(
+    'log_blood_pressure',
+    {
+      title: '血圧を記録',
+      description: `家庭用血圧計の測定値を記録する(D1 のみ。Google Health API に血圧の型が無いため GH には送らない=返り値に ghPushed は無い)。引数: systolicMmhg(収縮期=上, mmHg)・diastolicMmhg(拡張期=下, mmHg)は必須、pulseBpm(血圧計が出す脈拍)・note(測定条件。例『起床後』『運動後』)は任意。日付は date 省略時、measuredAtSec があればその JST 日付・無ければ今日(JST)。1日に複数回(朝/晩・連続2回)測るのは普通なので、同日の既存記録があってもそのまま別測定として記録する。返り値は { id, idempotentHit, clientRequestId }。冪等: 同じ測定の再送には clientRequestId を再利用(省略時サーバ生成)。既存 clientRequestId の再送は新規作成せず idempotentHit=true。参照は get_day.bloodPressure、訂正は delete_recent_log(type=blood_pressure)→ 再記録。注意: 診断はしない(値の傾向と塩分摂取などの文脈提示に留める)。`,
+      inputSchema: LogBloodPressureInputShape,
+      annotations: WRITE_LOCAL,
+    },
+    async (args) => {
+      const ctx = makeContext(env);
+      const parsed = LogBloodPressureInputSchema.safeParse(args);
+      if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? '入力が不正です');
+      const clientRequestId = ensureCrid(parsed.data.clientRequestId);
+      const res = await logBloodPressure(ctx, { ...parsed.data, clientRequestId });
+      return ok({ ...res, clientRequestId });
     },
   );
 
@@ -934,9 +960,9 @@ function registerDestructiveTools(server: McpServer, env: Env) {
     'delete_recent_log',
     {
       title: '直近の記録を取消',
-      description: `直近の食事 / ワークアウト / 体重を取消す(D1から削除し、GH datapoint も best-effort で削除)。返り値は { deleted, ghDeleted }: ghDeleted は GH 側 datapoint を消せたかの真偽で、false でも D1 正本は削除済み。echo+confirm 二段: confirm 省略時は削除せず対象内容を echo するので、確認して confirm:true で実行する。取消可能範囲(JST基準)— 食事/体重は当日または前日まで、ワークアウトは当日または直近3セッションまで。範囲外は error が not_recent。対象 id は事前に取得すること(食事・体重は get_day、ワークアウトは get_recent_sessions)。重要: 記録の編集ツールは存在しないため、内容を直す唯一の公式フローは『この取消 → 正しい内容で再記録』。`,
+      description: `直近の食事 / ワークアウト / 体重 / 血圧を取消す(D1から削除し、GH datapoint も best-effort で削除)。返り値は { deleted, ghDeleted }: ghDeleted は GH 側 datapoint を消せたかの真偽で、false でも D1 正本は削除済み(血圧は D1 のみの記録なので { deleted } だけを返す)。echo+confirm 二段: confirm 省略時は削除せず対象内容を echo するので、確認して confirm:true で実行する。取消可能範囲(JST基準)— 食事/体重/血圧は当日または前日まで、ワークアウトは当日または直近3セッションまで。範囲外は error が not_recent。対象 id は事前に取得すること(食事・体重・血圧は get_day、ワークアウトは get_recent_sessions)。重要: 記録の編集ツールは存在しないため、内容を直す唯一の公式フローは『この取消 → 正しい内容で再記録』。`,
       inputSchema: {
-        type: z.enum(['meal', 'workout', 'weight']),
+        type: z.enum(['meal', 'workout', 'weight', 'blood_pressure']),
         id: z.string().min(1),
         confirm: z.boolean().optional(),
       },
@@ -994,6 +1020,23 @@ function registerDestructiveTools(server: McpServer, env: Env) {
           });
         }
         return ok(await deleteBodyMetric(ctx, id));
+      }
+      if (type === 'blood_pressure') {
+        const bp = await getBloodPressureById(ctx.db, id);
+        if (!bp || bp.date < jstDaysAgo(1)) {
+          return ok({
+            error: 'not_recent',
+            message: '直近(当日/前日)の血圧のみ取消可能。get_day で対象 id を確認してください。',
+          });
+        }
+        if (!confirm) {
+          return ok({
+            requireConfirm: true,
+            target: bp,
+            message: `${bp.date} の血圧 ${bp.systolic_mmhg}/${bp.diastolic_mmhg}mmHg を削除します。confirm:true で実行。`,
+          });
+        }
+        return ok(await deleteBloodPressure(ctx, id));
       }
       // meal: 当日/前日のみ取消可
       const meal = await getMealById(ctx.db, id);

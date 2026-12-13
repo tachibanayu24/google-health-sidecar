@@ -66,14 +66,14 @@ pnpm --filter @ghs/web cf-typegen
 1. **authoring(app/MCP → D1 → GH)**: 食事・ワークアウト・体重は UI と MCP の両方から書け、保存と同時に GH へ **best-effort で一方向 push**。**GH からは pull しない**(二重取込防止)。
 2. **sensing(GH デバイス → D1, read-only)**: 睡眠・安静時心拍・HRV・SpO₂・VO₂max・呼吸数・歩数・消費kcal は GH が真実で、cron が pull して表示。
 
-種別ごとの正確な流れは `README.md` の表が一次情報。皮膚温(`skin_temp_c`)は GH の `daily-sleep-temperature-derivations` から取込済(2026-06-03 正ID判明。readiness の文脈指標)。
+種別ごとの正確な流れは `README.md` の表が一次情報。血圧は GH API に型が無いため **D1 のみ**(`logBloodPressure`。push も pull もしない)。皮膚温(`skin_temp_c`)は GH の `daily-sleep-temperature-derivations` から取込済(2026-06-03 正ID判明。readiness の文脈指標)。
 
 ### 単一書き込みパス(最重要規約)
 
 **全ての書き込みは `packages/core/src/services/*` を必ず経由する**(`logMeal` / `saveWorkout` / `logWeight` / `saveRoutine` ほか)。UI の `/api` も MCP も同じ service 関数を呼ぶので両者が自動的に揃う。`apps/*` 内で生 SQL / `db.run` を直接書かない。
 
 - D1 は**インタラクティブ TX 非対応**。原子性は**単一 `db.batch()` の中だけ**保証される。複数テーブル書き込み(session+exercises+sets、meal+items、+ `gh_sync_state` エントリ)は `runBatch(db, Stmt[])` に集約する(`packages/core/src/db/batch-helpers.ts` の `stmt`/`insertStmt`/`upsertStmt`/`deleteByStmt`)。ループで `db.run` を回さない。
-- **冪等性は `client_request_id`**。`meals` / `workout_sessions` に保存し、core が同 ID を SELECT-dedup する。**呼び出し側(web/MCP)が ID を生成・再送時に再利用する責務**。生成しないと再送で二重記録になる(footgun)。`log_weight` には現状 crid が無く、MCP 側 soft-guard(同日近接重複の確認)で防いでいる。
+- **冪等性は `client_request_id`**。`meals` / `workout_sessions` に保存し、core が同 ID を SELECT-dedup する。**呼び出し側(web/MCP)が ID を生成・再送時に再利用する責務**。生成しないと再送で二重記録になる(footgun)。`log_weight` には現状 crid が無く、MCP 側 soft-guard(同日近接重複の確認)で防いでいる。血圧(`blood_pressure_logs`)は `client_request_id` を持つ。
 - 値は内部的に **kg / kcal / g に正規化**して保存・集計(sodium のみ mg)。入力単位(kg/lb 等)は `entry_value`/`entry_unit` で別途保持。日付は **JST の `YYYY-MM-DD` 文字列**、timestamp は **Unix 秒**。GH API 境界だけ millis なので ×1000(off-by-1000 はサイレントなデータ欠損)。
 
 ### GH push の状態機械(`gh_sync_state`)
@@ -102,7 +102,7 @@ push は失敗しても D1 には残る(best-effort)。`gh_sync_state` 台帳が
 
 ### MCP サーバ(`apps/mcp/src/index.ts`)
 
-- Hono + `@hono/mcp` の `StreamableHTTPTransport`。**ステートレス**(リクエスト毎に `McpServer` 生成)。`server.registerTool(...)` を **35本**(記録→分析→週次サマリ→コンディション→ルーティン→栄養/エネルギー/食事スコア→ワークアウトメモ→週次レポート(AI生成・MCP保存)→GH反映→取消)。`buildServer` は機能群の register 関数(read/write/destructive/routine)に分解し `index.test.ts` の contract で登録集合を回帰ガード。catalog の説明は `docs/mcp-design.md`。
+- Hono + `@hono/mcp` の `StreamableHTTPTransport`。**ステートレス**(リクエスト毎に `McpServer` 生成)。`server.registerTool(...)` を **36本**(記録→分析→週次サマリ→コンディション→ルーティン→栄養/エネルギー/食事スコア→ワークアウトメモ→週次レポート(AI生成・MCP保存)→GH反映→取消)。`buildServer` は機能群の register 関数(read/write/destructive/routine)に分解し `index.test.ts` の contract で登録集合を回帰ガード。catalog の説明は `docs/mcp-design.md`。
 - web と**同一の D1 / KV(TOKENS/LOCK/CACHE)を共有**。`migrations_dir` も cron も assets も持たない(スキーマの正本は web)。
 - 全 write ツールは `makeContext(env)` → core service を呼ぶ薄いラッパ。生 SQL は書かない。返り値は必ず `ghPushed` / `ghDeleted`(GH 反映の真偽)を含める — **嘘をつくと Claude がデータ可視性を失う**。
 - 認証は2層: 一次 = `MCP_SHARED_SECRET`(URL 埋め込み, fail-closed, 定数時間比較)、二次 = Anthropic 送信元 IP allowlist `ANTHROPIC_OUTBOUND_CIDR`(=`160.79.104.0/21`, fail-open)。比較ヘルパー `timingSafeEqual`/`ipv4InCidr` は `apps/mcp/src/auth.ts`(`auth.test.ts` でテスト)。

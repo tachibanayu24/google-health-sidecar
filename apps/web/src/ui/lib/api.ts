@@ -1,6 +1,7 @@
 /** /api クライアント(同一オリジン, 認証は Cookie セッション / dev bypass)。型は api-types.ts。 */
 
 import type {
+  BloodPressureEntry,
   BodyLogEntry,
   Exercise,
   FoodSuggestion,
@@ -112,6 +113,20 @@ export const api = {
   deleteBodyMetric: (id: string) =>
     req<{ deleted: boolean; ghDeleted: boolean }>(`/body-metrics/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+  bloodPressureLog: (date: string) =>
+    req<{ date: string; logs: BloodPressureEntry[] }>(`/blood-pressure-log?date=${date}`),
+  deleteBloodPressure: (id: string) =>
+    req<{ deleted: boolean }>(`/blood-pressure/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  logBloodPressure: (body: {
+    systolicMmhg: number;
+    diastolicMmhg: number;
+    pulseBpm?: number;
+    clientRequestId: string;
+  }) =>
+    req<{ id: string; idempotentHit: boolean }>('/body/blood-pressure', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
   routines: () => req<{ routines: RoutineSummary[] }>('/routines'),
   routine: (id: string) => req<RoutineDetail>(`/routines/${id}`),
