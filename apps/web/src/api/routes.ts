@@ -1,6 +1,7 @@
 import {
   aggregateSessionMuscles,
   autocompleteFoods,
+  DomainError,
   deleteBloodPressure,
   deleteBodyMetric,
   deleteMeal,
@@ -594,5 +595,11 @@ api.post('/body/blood-pressure', async (c) => {
   if (!parsed.success) {
     return c.json({ error: 'invalid_input', issues: parsed.error.issues.slice(0, 5) }, 400);
   }
-  return c.json(await logBloodPressure(ctx, parsed.data), 201);
+  try {
+    return c.json(await logBloodPressure(ctx, parsed.data), 201);
+  } catch (e) {
+    if (e instanceof DomainError)
+      return c.json({ error: 'invalid_input', message: e.message }, 400);
+    throw e;
+  }
 });

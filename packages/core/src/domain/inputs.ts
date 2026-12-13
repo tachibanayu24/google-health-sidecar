@@ -11,7 +11,12 @@ const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'date は YYYY-MM-DD')
   .optional();
-const epochSec = z.number().int().nonnegative();
+// 上限は「秒」の妥当域(西暦5138年)。ミリ秒を渡す off-by-1000 を入口で弾く。
+const epochSec = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(99_999_999_999, 'Unix 秒で指定してください(ミリ秒ではない)');
 
 /** 1食品の栄養入力(食事記録・プリセットで共通)。 */
 export const MealItemInputSchema = z.object({
@@ -73,18 +78,40 @@ export type SaveWorkoutInputParsed = z.infer<typeof SaveWorkoutInputSchema>;
 
 /** 血圧の手入力(mmHg / bpm)。DB の CHECK 制約と同じ範囲を入口で弾く。 */
 const BloodPressureFields = z.object({
-  systolicMmhg: z.number().int().min(50).max(300),
-  diastolicMmhg: z.number().int().min(30).max(200),
-  pulseBpm: z.number().int().min(20).max(250).optional(),
-  note: z.string().max(200).optional(),
-  date: isoDate,
-  measuredAtSec: epochSec.optional(),
+  systolicMmhg: z
+    .number()
+    .int('上は整数で入力してください')
+    .min(50, '上は 50〜300 の範囲で入力してください')
+    .max(300, '上は 50〜300 の範囲で入力してください')
+    .describe('収縮期(上)mmHg'),
+  diastolicMmhg: z
+    .number()
+    .int('下は整数で入力してください')
+    .min(30, '下は 30〜200 の範囲で入力してください')
+    .max(200, '下は 30〜200 の範囲で入力してください')
+    .describe('拡張期(下)mmHg'),
+  pulseBpm: z
+    .number()
+    .int('脈拍は整数で入力してください')
+    .min(20, '脈拍は 20〜250 の範囲で入力してください')
+    .max(250, '脈拍は 20〜250 の範囲で入力してください')
+    .optional(),
+  note: z.string().trim().max(200).optional(),
+  date: isoDate.describe(
+    '測定日(JST YYYY-MM-DD)。省略時は今日。過去日は timeJst か measuredAtSec が必須',
+  ),
+  timeJst: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'timeJst は HH:mm')
+    .optional()
+    .describe('測定時刻(JST HH:mm)。measuredAtSec とは併用不可'),
+  measuredAtSec: epochSec.optional().describe('測定時刻の Unix 秒(ミリ秒ではない)'),
   clientRequestId: z.string().min(1).max(64).optional(),
 });
 /** MCP の inputSchema 用(refine 後は .shape が取れないため素の shape を公開)。 */
 export const LogBloodPressureInputShape = BloodPressureFields.shape;
 export const LogBloodPressureInputSchema = BloodPressureFields.refine(
   (v) => v.systolicMmhg > v.diastolicMmhg,
-  { message: '収縮期(上)は拡張期(下)より大きい値にしてください', path: ['systolicMmhg'] },
+  { message: '上(収縮期)は下(拡張期)より大きい値にしてください', path: ['systolicMmhg'] },
 );
 export type LogBloodPressureInput = z.infer<typeof LogBloodPressureInputSchema>;

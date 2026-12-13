@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   ChevronLeft,
@@ -14,7 +14,7 @@ import {
   Trash2,
   Wind,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Card, Stat } from '../components/Card';
 import { DateField } from '../components/DateField';
 import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
@@ -104,127 +104,61 @@ export function RecoveryScreen({
   );
 }
 
-// ============ 体組成(その日の測定ログ + 削除。グラフ=期間の関心は Home) ============
-function BodyLogCard({ date }: { date: string }) {
+// ============ その日の測定ログ(体組成 / 血圧。一覧 + 削除。グラフ=期間の関心は Home) ============
+/** 測定ログカードの共通骨格: 取得 → 時刻つき行 → 削除確認。値の見せ方だけを種別ごとに差し込む。 */
+function MeasurementLogCard<T extends { id: string; measured_at: number }>({
+  title,
+  Icon,
+  queryKey,
+  fetchLogs,
+  deleteLog,
+  invalidate,
+  deleteKind,
+  labelOf,
+  renderValue,
+  renderBadge,
+  date,
+}: {
+  title: string;
+  Icon: typeof HeartPulse;
+  queryKey: string;
+  fetchLogs: (date: string) => Promise<{ logs: T[] }>;
+  deleteLog: (id: string) => Promise<unknown>;
+  invalidate: (qc: QueryClient) => void;
+  deleteKind: 'body' | 'bloodPressure';
+  /** 削除確認に出す値の要約(時刻は共通で前置する)。 */
+  labelOf: (log: T) => string;
+  renderValue: (log: T) => ReactNode;
+  renderBadge?: (log: T) => ReactNode;
+  date: string;
+}) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['body-log', date], queryFn: () => api.bodyLog(date) });
-  const [confirm, setConfirm] = useState<{ id: string; label: string } | null>(null);
+  const q = useQuery({ queryKey: [queryKey, date], queryFn: () => fetchLogs(date) });
+  const [confirm, setConfirm] = useState<T | null>(null);
   const del = useMutation({
-    mutationFn: (id: string) => api.deleteBodyMetric(id),
+    mutationFn: deleteLog,
     onSuccess: () => {
-      invalidateBody(qc);
-      setConfirm(null);
-    },
-  });
-  const logs = q.data?.logs ?? [];
-  if (logs.length === 0) return null; // その日の測定が無ければ非表示
-  const labelOf = (l: BodyLogEntry) => {
-    const parts: string[] = [];
-    if (l.weight_kg != null) parts.push(`${round(l.weight_kg, 1)}kg`);
-    if (l.body_fat_pct != null) parts.push(`${round(l.body_fat_pct, 1)}%`);
-    return `${epochToJstHhmm(l.measured_at)} ${parts.join(' / ')}`;
-  };
-  return (
-    <Card title="体組成" right={<Scale className="h-4 w-4 text-faint" strokeWidth={2.2} />}>
-      <ul className="divide-y divide-line/50">
-        {logs.map((l) => (
-          <BodyLogRow
-            key={l.id}
-            log={l}
-            onRequestDelete={() => setConfirm({ id: l.id, label: labelOf(l) })}
-          />
-        ))}
-      </ul>
-      {confirm && (
-        <DeleteConfirmModal
-          kind="body"
-          targetLabel={confirm.label}
-          isPending={del.isPending}
-          onConfirm={() => del.mutate(confirm.id)}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
-    </Card>
-  );
-}
-
-function BodyLogRow({ log, onRequestDelete }: { log: BodyLogEntry; onRequestDelete: () => void }) {
-  return (
-    <li className="flex items-center gap-3 py-2">
-      <span className="tnum w-12 shrink-0 text-[11px] font-semibold text-faint">
-        {epochToJstHhmm(log.measured_at)}
-      </span>
-      <div className="flex items-baseline gap-3">
-        {log.weight_kg != null && (
-          <span className="tnum text-sm font-semibold">
-            {round(log.weight_kg, 1)}
-            <span className="ml-0.5 text-[11px] font-normal text-muted">kg</span>
-          </span>
-        )}
-        {log.body_fat_pct != null && (
-          <span className="tnum text-sm font-semibold" style={{ color: 'var(--color-fat)' }}>
-            {round(log.body_fat_pct, 1)}
-            <span className="ml-0.5 text-[11px] font-normal text-muted">%</span>
-          </span>
-        )}
-      </div>
-      <span className="ml-auto rounded-full bg-paper px-1.5 py-0.5 text-[9px] font-semibold text-faint">
-        {log.source === 'google_health' ? 'GH' : '手入力'}
-      </span>
-      <button
-        type="button"
-        aria-label="この測定を削除"
-        onClick={onRequestDelete}
-        className="flex h-7 w-7 items-center justify-center rounded-full text-faint transition-colors hover:text-accent [-webkit-tap-highlight-color:transparent]"
-      >
-        <Trash2 className="h-4 w-4" strokeWidth={2.2} />
-      </button>
-    </li>
-  );
-}
-
-// ============ 血圧(その日の測定ログ + 削除。手入力のみ) ============
-function BloodPressureCard({ date }: { date: string }) {
-  const qc = useQueryClient();
-  const q = useQuery({
-    queryKey: ['blood-pressure-log', date],
-    queryFn: () => api.bloodPressureLog(date),
-  });
-  const [confirm, setConfirm] = useState<BloodPressureEntry | null>(null);
-  const del = useMutation({
-    mutationFn: (id: string) => api.deleteBloodPressure(id),
-    onSuccess: () => {
-      invalidateBloodPressure(qc);
+      invalidate(qc);
       setConfirm(null);
     },
   });
   const logs = q.data?.logs ?? [];
   if (logs.length === 0) return null; // その日の測定が無ければ非表示
   return (
-    <Card title="血圧" right={<Stethoscope className="h-4 w-4 text-faint" strokeWidth={2.2} />}>
+    <Card title={title} right={<Icon className="h-4 w-4 text-faint" strokeWidth={2.2} />}>
       <ul className="divide-y divide-line/50">
         {logs.map((l) => (
           <li key={l.id} className="flex items-center gap-3 py-2">
             <span className="tnum w-12 shrink-0 text-[11px] font-semibold text-faint">
               {epochToJstHhmm(l.measured_at)}
             </span>
-            <div className="flex items-baseline gap-3">
-              <span className="tnum text-sm font-semibold">
-                {l.systolic_mmhg}/{l.diastolic_mmhg}
-                <span className="ml-0.5 text-[11px] font-normal text-muted">mmHg</span>
-              </span>
-              {l.pulse_bpm != null && (
-                <span className="tnum text-sm font-semibold text-muted">
-                  {l.pulse_bpm}
-                  <span className="ml-0.5 text-[11px] font-normal">bpm</span>
-                </span>
-              )}
-            </div>
+            <div className="flex items-baseline gap-3">{renderValue(l)}</div>
+            <span className="ml-auto">{renderBadge?.(l)}</span>
             <button
               type="button"
               aria-label="この測定を削除"
               onClick={() => setConfirm(l)}
-              className="ml-auto flex h-7 w-7 items-center justify-center rounded-full text-faint transition-colors hover:text-accent [-webkit-tap-highlight-color:transparent]"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-faint transition-colors hover:text-accent [-webkit-tap-highlight-color:transparent]"
             >
               <Trash2 className="h-4 w-4" strokeWidth={2.2} />
             </button>
@@ -233,14 +167,84 @@ function BloodPressureCard({ date }: { date: string }) {
       </ul>
       {confirm && (
         <DeleteConfirmModal
-          kind="bloodPressure"
-          targetLabel={`${epochToJstHhmm(confirm.measured_at)} ${confirm.systolic_mmhg}/${confirm.diastolic_mmhg}mmHg`}
+          kind={deleteKind}
+          targetLabel={`${epochToJstHhmm(confirm.measured_at)} ${labelOf(confirm)}`}
           isPending={del.isPending}
           onConfirm={() => del.mutate(confirm.id)}
           onCancel={() => setConfirm(null)}
         />
       )}
     </Card>
+  );
+}
+
+/** 値 + 小さい単位。測定ログの行で使う。 */
+function LogValue({ value, unit, color }: { value: ReactNode; unit: string; color?: string }) {
+  return (
+    <span className="tnum text-sm font-semibold" style={color ? { color } : undefined}>
+      {value}
+      <span className="ml-0.5 text-[11px] font-normal text-muted">{unit}</span>
+    </span>
+  );
+}
+
+function BodyLogCard({ date }: { date: string }) {
+  return (
+    <MeasurementLogCard<BodyLogEntry>
+      title="体組成"
+      Icon={Scale}
+      date={date}
+      queryKey="body-log"
+      fetchLogs={api.bodyLog}
+      deleteLog={api.deleteBodyMetric}
+      invalidate={invalidateBody}
+      deleteKind="body"
+      labelOf={(l) =>
+        [
+          l.weight_kg != null ? `${round(l.weight_kg, 1)}kg` : null,
+          l.body_fat_pct != null ? `${round(l.body_fat_pct, 1)}%` : null,
+        ]
+          .filter(Boolean)
+          .join(' / ')
+      }
+      renderValue={(l) => (
+        <>
+          {l.weight_kg != null && <LogValue value={round(l.weight_kg, 1)} unit="kg" />}
+          {l.body_fat_pct != null && (
+            <LogValue value={round(l.body_fat_pct, 1)} unit="%" color="var(--color-fat)" />
+          )}
+        </>
+      )}
+      renderBadge={(l) => (
+        <span className="rounded-full bg-paper px-1.5 py-0.5 text-[9px] font-semibold text-faint">
+          {l.source === 'google_health' ? 'GH' : '手入力'}
+        </span>
+      )}
+    />
+  );
+}
+
+function BloodPressureCard({ date }: { date: string }) {
+  return (
+    <MeasurementLogCard<BloodPressureEntry>
+      title="血圧"
+      Icon={Stethoscope}
+      date={date}
+      queryKey="blood-pressure-log"
+      fetchLogs={api.bloodPressureLog}
+      deleteLog={api.deleteBloodPressure}
+      invalidate={invalidateBloodPressure}
+      deleteKind="bloodPressure"
+      labelOf={(l) => `${l.systolic_mmhg}/${l.diastolic_mmhg}mmHg`}
+      renderValue={(l) => (
+        <>
+          <LogValue value={`${l.systolic_mmhg}/${l.diastolic_mmhg}`} unit="mmHg" />
+          {l.pulse_bpm != null && (
+            <LogValue value={l.pulse_bpm} unit="bpm" color="var(--color-muted)" />
+          )}
+        </>
+      )}
+    />
   );
 }
 

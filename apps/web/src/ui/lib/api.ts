@@ -1,5 +1,6 @@
 /** /api クライアント(同一オリジン, 認証は Cookie セッション / dev bypass)。型は api-types.ts。 */
 
+import type { LogBloodPressureInput } from '@ghs/core/domain/inputs';
 import type {
   BloodPressureEntry,
   BodyLogEntry,
@@ -118,12 +119,7 @@ export const api = {
     req<{ date: string; logs: BloodPressureEntry[] }>(`/blood-pressure-log?date=${date}`),
   deleteBloodPressure: (id: string) =>
     req<{ deleted: boolean }>(`/blood-pressure/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  logBloodPressure: (body: {
-    systolicMmhg: number;
-    diastolicMmhg: number;
-    pulseBpm?: number;
-    clientRequestId: string;
-  }) =>
+  logBloodPressure: (body: LogBloodPressureInput) =>
     req<{ id: string; idempotentHit: boolean }>('/body/blood-pressure', {
       method: 'POST',
       body: JSON.stringify(body),
