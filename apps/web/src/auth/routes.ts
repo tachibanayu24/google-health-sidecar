@@ -14,7 +14,7 @@ const STATE_COOKIE = 'ghs_oauth_state';
 
 /**
  * redirect_uri は GCP 登録値と完全一致が必須。プロキシ環境で req オリジンが内部値になる事故を防ぐため、
- * `PUBLIC_ORIGIN`(vars)が設定されていればそれを優先し、無ければ req のオリジンにフォールバック(dev)。
+ * `PUBLIC_ORIGIN`(secret)が設定されていればそれを優先し、無ければ req のオリジンにフォールバック(dev)。
  */
 function redirectUri(c: { env: { PUBLIC_ORIGIN?: string }; req: { url: string } }): string {
   const origin = c.env.PUBLIC_ORIGIN || new URL(c.req.url).origin;
@@ -58,7 +58,7 @@ auth.get('/callback', async (c) => {
   if (!code || !state || state !== cookieState) {
     return c.text('invalid state/code(やり直してください)', 400);
   }
-  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !SESSION_SIGNING_KEY) {
+  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !SESSION_SIGNING_KEY || !ALLOWED_EMAIL) {
     return c.text('OAuth secrets 未設定', 500);
   }
   try {

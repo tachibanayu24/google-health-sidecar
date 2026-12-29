@@ -1,7 +1,7 @@
 # 設計書: google-health-sidecar(単一ユーザー向けボディメイク sidecar アプリ)— 最終版
 
-作成日: 2026-05-31 / 改訂: v3(批判レビュー §17.1 + コンシューマレビュー §17.2 + 実装前4面監査 §17.3 反映) / オーナー: tachibanayu24@gmail.com(ユーザーは本人1名のみ)
-対象リポジトリ: `/Users/yuto/Workspace/tachibanayu24/google-health-sidecar`(現状ほぼ空・git未init)
+作成日: 2026-05-31 / 改訂: v3(批判レビュー §17.1 + コンシューマレビュー §17.2 + 実装前4面監査 §17.3 反映) / オーナー: you@example.com(ユーザーは本人1名のみ)
+対象リポジトリ: `google-health-sidecar`(現状ほぼ空・git未init)
 読者前提: 本コードベースを読めない「普段使いの Claude アプリ」が単独でレビューできるよう、各判断に **根拠・代替案・トレードオフ・確度ラベル**(【確定】=一次情報で明記 / 【要検証】=情報源間で矛盾 or 未記載 / 【判断】=設計上の推論)を付す。
 確度ラベルの時点性: API系の「確定」は特記なき限り **2026-05-31 時点のリファレンス基準**。GH API は actively evolving のため恒久保証ではない。
 
@@ -282,7 +282,7 @@ UIログインのゲートと GH API アクセスは目的が違うので**二�
 | **B. GH APIアクセス** | センシングread / 食事・運動write | サーバーサイドOAuth(`googlehealth.*` scope群, `access_type=offline`) | refresh_token を KV(TOKENS)に長命保管。失効60s前に自動refresh(Pattern B踏襲) |
 
 ### 6.1 系統A(UIゲート)
-- 許可ユーザー固定: `ALLOWED_EMAIL`(=tachibanayu24@gmail.com)+ 安定不変の `ALLOWED_SUB`(Google subject)を併用(emailは理論上変わりうるので sub 併用が堅牢、要件3を厳格化)。`email_verified===true` も確認。
+- 許可ユーザー固定: `ALLOWED_EMAIL`(=you@example.com)+ 安定不変の `ALLOWED_SUB`(Google subject)を併用(emailは理論上変わりうるので sub 併用が堅牢、要件3を厳格化)。`email_verified===true` も確認。
 - Google ID token 自体はセッションに使い回さない(短命)。自前JWTを発行。`jose` で検証(`nodejs_compat`)。JWKSは KV/メモリに短期キャッシュ。
 
 **Cloudflare Access を使わない理由**【判断】: Accessは人間ブラウザ前提。同一構成に `/mcp`(machine-to-machine)や cron(無人)が同居するため、全体被せ型SSOはマシン系経路と相性が悪い。Hono middleware でパス単位に出し分ける自前OIDCを採用。フォールバック案として「`/` と `/api/*` だけ Access、`/mcp` は対象外パス」も成立(初速重視時の選択肢、§14#15)。
@@ -1028,7 +1028,7 @@ google-health-sidecar/
   // cron は account 合計5本制限 → 単一式に集約(5分毎に pull+push+stale, §12.2)
   "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "enabled": true },
-  "vars": { "ALLOWED_EMAIL": "tachibanayu24@gmail.com", "FEATURE_GH_NUTRITION_PUSH": "false" }
+  "vars": { "FEATURE_GH_NUTRITION_PUSH": "false" }  // ALLOWED_EMAIL / PUBLIC_ORIGIN は secret
   // "r2_buckets": [...] は将来用(進捗写真)にコメント予約
 }
 ```

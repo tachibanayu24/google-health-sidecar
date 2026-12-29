@@ -97,7 +97,7 @@ push は失敗しても D1 には残る(best-effort)。`gh_sync_state` 台帳が
 
 ### 認証(2系統)
 
-- **系統A(web ログイン)**: Google OIDC → ID token 検証 → HS256 セッション JWT(HttpOnly Cookie, 30日)。`/api/*` は `requireAuth` ゲート背後で `ALLOWED_EMAIL`(任意で `ALLOWED_SUB`)を照合。**`DEV_AUTH_BYPASS=1` は `.dev.vars` かつ localhost からのみ有効**(本番ドメインでは効かない二重ガード)。
+- **系統A(web ログイン)**: Google OIDC → ID token 検証 → HS256 セッション JWT(HttpOnly Cookie, 30日)。`/api/*` は `requireAuth` ゲート背後で `ALLOWED_EMAIL`(任意で `ALLOWED_SUB`)を照合(いずれも secret。`ALLOWED_EMAIL` が未設定なら全員拒否)。**`DEV_AUTH_BYPASS=1` は `.dev.vars` かつ localhost からのみ有効**(本番ドメインでは効かない二重ガード)。
 - **系統B(GH API)**: Google OAuth Pattern B。refresh token を KV に保持し、expiry 60秒手前で遅延 refresh(KV LOCK で二重 refresh 抑制)。`tokenStore.ts` / `googleOAuth.ts`。
 
 ### MCP サーバ(`apps/mcp/src/index.ts`)
