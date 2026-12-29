@@ -657,7 +657,7 @@ set_volume(set) = load_kg(set) × reps
 - 既定 **Epley** `1RM = w × (1 + reps/30)`、代替 Brzycki。`settings.e1rm_formula` で切替。w は §8.1 の `load_kg(set)`(片側/自重正規化後)を用い、表示時に kg/lb 換算(§7.0 ドリフト回避)。
 - **reps ≤ 12 のセットのみ e1RM対象**(13rep以上はEpley誤差増のためPR検知除外/参考値)。
 - **e1RM の権限分担(レビュー懸念4への回答)**: 二箇所で計算されうるが役割を固定して衝突を防ぐ —
-  - **サーバー(`personal_records` の `record_type='e1rm'` 行)= 確定値**。`settings.e1rm_formula` で計算し、UI表示と **PR検知の唯一の正**。AIが「PR更新した」と言うときは必ずこの台帳値を正とする。
+  - **サーバー(`personal_records` の `record_type='e1rm'` 行)= 確定値**。記録した時点の `settings.e1rm_formula` で計算し、UI表示と **PR更新履歴の唯一の正**。PR検知は台帳の値ではなく、過去のセット(ウォームアップを除く)を現在の式で計算し直したベストと比べる(式を切り替えても同じ式どうしで比べるため。過去の台帳の値は書き換えない)。AIが「PR更新した」と言うときは必ずこの台帳値を正とする。
   - **MCP/AI = 補助計算可**。`get_exercise_history`(§10.4)が返す素データから独自にe1RMやトレンドを算出してよい(分析の自由)。ただし式は `settings.e1rm_formula`(get_settingsで取得可)に合わせるのを既定とし、台帳とズレたら台帳を優先と明記。これで「私の計算値とPR台帳がズレて混乱」を回避。
   - **確定/暫定の伝播(検証指摘)**: 台帳には `is_provisional=1`(RPEレス由来等)の行が確定行と同居する。`get_personal_records` は **`is_provisional`/`pr_basis` を必ず返す**ので、AIが「PR更新した」と言うときは **確定PR(is_provisional=0)を優先**し、暫定PRは「参考値・要RPE裏取り」と明示する。`confirmed_only=true` で確定行のみに絞れる。`pr_basis`/`is_provisional` は PR派生再計算時に `achieved_set_id` の rpe/set_type から確定して**永続化**(列削除に依存しない)。
 - **PRの単位規約(監査指摘: kg/lb混在対応)**: 全 `record_type`(e1rm / weight_at_reps / max_reps_at_weight / max_volume_session)の `value` は **kg 正規化値(§8.1 load_kg 基準)で格納、`unit='kg'` 固定**(表示時のみ主単位へ換算)。生値はあくまで `achieved_set_id` 経由で参照。`max_reps_at_weight` の「同一重量」判定は **kg正規化後に ±0.5kg の丸め許容幅**で同値とみなす(185lb=83.9kg と 84kg を同一バケット扱い)。これでlbマシンとkgバーベルが混在してもPR検知が成立する。

@@ -99,18 +99,18 @@ describe('computeE1rmKg', () => {
     expect(computeE1rmKg(100, 5, 'epley')).toBeCloseTo(116.67, 1);
   });
   it('1 rep = load', () => {
-    expect(computeE1rmKg(120, 1)).toBe(120);
+    expect(computeE1rmKg(120, 1, 'epley')).toBe(120);
   });
   it('reps>12 → null (参考値)', () => {
-    expect(computeE1rmKg(60, 15)).toBeNull();
+    expect(computeE1rmKg(60, 15, 'epley')).toBeNull();
   });
   it('reps 境界: 12 は非null、13 で null', () => {
-    expect(computeE1rmKg(100, 12)).not.toBeNull();
-    expect(computeE1rmKg(100, 13)).toBeNull();
+    expect(computeE1rmKg(100, 12, 'epley')).not.toBeNull();
+    expect(computeE1rmKg(100, 13, 'epley')).toBeNull();
   });
   it('loadKg<=0 ガード(自重種目の偽 PR 混入防止)', () => {
-    expect(computeE1rmKg(0, 5)).toBeNull();
-    expect(computeE1rmKg(-10, 5)).toBeNull();
+    expect(computeE1rmKg(0, 5, 'epley')).toBeNull();
+    expect(computeE1rmKg(-10, 5, 'epley')).toBeNull();
   });
   it('brzycki differs from epley', () => {
     const e = computeE1rmKg(100, 5, 'epley');

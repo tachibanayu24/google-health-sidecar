@@ -4,12 +4,9 @@ import {
   getExerciseHistoryRows,
   getWindowSets,
   type SessionDetailRow,
-  type WindowSetRow,
 } from '../db/repositories/workouts';
 import { type LoadMode, MUSCLE_REGION_JA, type SetType, type WeightUnit } from '../domain/enums';
 import {
-  computeE1rmKg,
-  computeLoadKg,
   computeSetVolumeKg,
   countsTowardVolume,
   recencyDecay,
@@ -26,6 +23,7 @@ import {
 import { jstDaysAgo, todayJst } from '../util/date';
 import { toKg } from '../util/units';
 import type { AppContext } from './context';
+import { e1rmKgOf, loadKgOf } from './set-metrics';
 
 // ============ reads(トレーナーAI/UI 用, §10.4) ============
 
@@ -38,15 +36,7 @@ export async function getExerciseHistory(
   const settings = await getSettings(ctx.db);
   const rows = await getExerciseHistoryRows(ctx.db, exerciseId, opts);
   return rows.map((r) => {
-    const loadKg = computeLoadKg({
-      loadMode: r.load_mode as LoadMode,
-      entryValue: r.entry_value,
-      entryUnit: r.entry_unit as WeightUnit,
-      loadBasis: r.load_basis as never,
-      isBodyweight: r.is_bodyweight === 1,
-      bwFactor: r.bw_factor,
-      bodyweightKg: r.bodyweight_kg,
-    });
+    const loadKg = loadKgOf(r);
     return {
       id: r.set_id,
       workout_exercise_id: '',
@@ -66,7 +56,7 @@ export async function getExerciseHistory(
       session_date: r.session_date,
       load_kg: Math.round(loadKg * 100) / 100,
       set_volume_kg: computeSetVolumeKg(loadKg, r.reps),
-      e1rm_kg: computeE1rmKg(loadKg, r.reps, settings.e1rm_formula),
+      e1rm_kg: e1rmKgOf(r, settings.e1rm_formula),
     };
   });
 }
@@ -226,7 +216,7 @@ export async function getPlateauIndicators(
   const byExercise = new Map<string, Map<string, number>>();
   for (const s of sets) {
     if (!countsTowardVolume(s.set_type as SetType)) continue;
-    const e1rm = computeE1rmKg(loadKgOf(s), s.reps, settings.e1rm_formula);
+    const e1rm = e1rmKgOf(s, settings.e1rm_formula);
     if (e1rm == null) continue;
     let perDate = byExercise.get(s.exercise_id);
     if (!perDate) {
@@ -400,18 +390,6 @@ export async function getTrainingFrequency(
       weekly_counts: r.weeks.map((s) => s.size),
       total_sets: r.sets,
     };
-  });
-}
-
-function loadKgOf(s: WindowSetRow): number {
-  return computeLoadKg({
-    loadMode: s.load_mode as LoadMode,
-    entryValue: s.entry_value,
-    entryUnit: s.entry_unit as WeightUnit,
-    loadBasis: s.load_basis as never,
-    isBodyweight: s.is_bodyweight === 1,
-    bwFactor: s.bw_factor,
-    bodyweightKg: s.bodyweight_kg,
   });
 }
 
