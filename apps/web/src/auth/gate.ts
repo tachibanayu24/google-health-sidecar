@@ -10,12 +10,12 @@ export async function requireAuth(c: Context<HonoEnv>, next: Next): Promise<Resp
   // dev bypass は localhost/127.0.0.1 からのリクエストに限定(本番ドメインに DEV_AUTH_BYPASS が
   // 万一漏れても素通しさせない二重ガード)。
   if (c.env.DEV_AUTH_BYPASS === '1' && isLocalHost(c.req.url)) {
-    c.set('user', { sub: 'dev', email: c.env.ALLOWED_EMAIL });
+    c.set('user', { sub: 'dev', email: c.env.ALLOWED_EMAIL ?? 'dev@localhost' });
     await next();
     return;
   }
   const token = readSessionToken(c.req.header('Cookie') ?? null);
-  if (!token || !c.env.SESSION_SIGNING_KEY) {
+  if (!token || !c.env.SESSION_SIGNING_KEY || !c.env.ALLOWED_EMAIL) {
     return c.json({ error: 'unauthenticated' }, 401);
   }
   const claims = await verifySession(token, c.env.SESSION_SIGNING_KEY);

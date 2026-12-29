@@ -72,7 +72,7 @@
 - **weighted⇒entryValue ガード**: 現状 MCP の `log_workout` 層のみ。core の `SaveWorkoutInputSchema` に入れると `.shape` 衝突 + web バリデーションへ波及するため見送り中。要設計。
 - **エネルギー収支の BMR**: GH は活動分(active-energy)のみ。総消費の自前算出のため BMR(profile/設定値)を取り込むか検討(現状はトレーナーAIが推定 BMR を加算)。
 - **エイリアス辞書**: 運用で引けない俗称が出たら追記(育てる)。
-- **public repo の識別子**: `wrangler.jsonc` に account_id / D1・KV id / ALLOWED_EMAIL が見える(認証情報ではない)。気になれば vars/secret 化。
+- **public repo の識別子**: ALLOWED_EMAIL / PUBLIC_ORIGIN は secret、account_id は環境変数へ移した。D1・KV id は `wrangler.jsonc` に必須で、アカウントの認証が無ければ使えないため残す。
 - **バックフィルWO**: 5/30・5/31 は tools で D1 直入れのため GH 未送(push 台帳なし)。必要なら個別 push。
 - **provenance 厳密化**: get_day の当日 sensing/sleep は実際にはミラー遅延がありうるが現状一律 `d1_confirmed`。当日分を `gh_provisional`+`as_of` にするか検討。
 - **`get_muscle_volume` の primary-only 集計オプション(将来候補)**: ロウ系の二頭など secondary(0.5)寄与が「直接ワーク」を見えにくくする懸念に対し、contribution の重み(3段階 1.0/0.5/0.25)は据え置きのまま、集計の見せ方で「主働のみ」を別途出すオプション。実運用で必要が出たら追加(現状は不要)。

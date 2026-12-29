@@ -1,0 +1,8 @@
+# apps/web/.dev.vars にコピーして使う(.dev.vars は Git 管理外)。本番は wrangler secret put で投入する。
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+SESSION_SIGNING_KEY=
+ALLOWED_EMAIL=you@example.com
+
+# ローカル開発のみ。localhost からのログインを省く
+DEV_AUTH_BYPASS=1

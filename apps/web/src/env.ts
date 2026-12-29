@@ -6,11 +6,12 @@ export interface Env {
   CACHE: KVNamespace;
   LOCK: KVNamespace;
   // vars
-  ALLOWED_EMAIL: string;
   FEATURE_GH_NUTRITION_PUSH: string;
+  // secrets(wrangler secret put / .dev.vars)
+  /** ログインを許可する Google アカウント。未設定なら全員拒否する。 */
+  ALLOWED_EMAIL?: string;
   /** 本番の公開オリジン(OAuth redirect_uri を固定。未設定ならリクエストオリジン)。 */
   PUBLIC_ORIGIN?: string;
-  // secrets(wrangler secret put / .dev.vars)
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   SESSION_SIGNING_KEY?: string;

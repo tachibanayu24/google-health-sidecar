@@ -194,7 +194,7 @@ function buildServer(env: Env): McpServer {
 
 ```
 1. オーナーが claude.ai の「カスタムコネクタを追加」に MCP URL を入力:
-     https://ghsidecar-mcp.tachibanayu24.workers.dev/mcp?s=<MCP_SHARED_SECRET>
+     https://<your-mcp-worker>.workers.dev/mcp?s=<MCP_SHARED_SECRET>
    (secret は URL に埋め込む。OAuth フロー無し。Bearer/ヘッダ手入力も無し)
 2. Claude が /mcp に POST(Streamable HTTP, MCP initialize / tools/list)。
 3. MCP Worker のガード(secretAndIpGuard):
@@ -214,7 +214,8 @@ function buildServer(env: Env): McpServer {
 |---|---|---|
 | secret(機密) | `MCP_SHARED_SECRET` | Wrangler secret(`.dev.vars` はローカルのみ・gitignore)。**絶対コミット禁止** |
 | secret(機密) | `GOOGLE_CLIENT_SECRET`(GH push の系統 B 用、refresh に必要) | Wrangler secret / `.dev.vars` |
-| vars(非機密) | `ALLOWED_EMAIL`, `FEATURE_GH_NUTRITION_PUSH`, `ANTHROPIC_OUTBOUND_CIDR`, `PUBLIC_ORIGIN`, `GOOGLE_CLIENT_ID` | `wrangler.jsonc` の `vars` |
+| secret(web のみ) | `ALLOWED_EMAIL`, `PUBLIC_ORIGIN`, `GOOGLE_CLIENT_ID` | Wrangler secret / `.dev.vars`(個人を特定できるためコミットしない) |
+| vars(非機密) | `FEATURE_GH_NUTRITION_PUSH`, `ANTHROPIC_OUTBOUND_CIDR` | `wrangler.jsonc` の `vars` |
 
 IP 値(`160.79.104.0/21`)はハードコードせず `vars` に外出しし、Anthropic 公式ページ(`platform.claude.com/docs/en/api/ip-addresses`)を唯一の真実として定期確認する(`docs/design.md:939` / `docs/design.md:1186`)。
 
@@ -222,12 +223,12 @@ IP 値(`160.79.104.0/21`)はハードコードせず `vars` に外出しし、An
 
 - **MCP の入口認証(claude.ai ↔ MCP)には Google OAuth を使わない**(§4.1)。よって系統 A(UI ゲートの Google OIDC、`apps/web/src/auth/session.ts` の `verifyGoogleIdToken`)は MCP では不要。
   - 補足(審査 pitfall への回答): `verifyGoogleIdToken` は **`apps/web` ローカル**にあり `@ghs/core` から export されていない。本書は MCP の入口に OAuth を採らないため **この import 問題は発生しない**。OAuth を将来採る場合(§4.7)に限り、`verifyGoogleIdToken` と email ゲートを `packages/core/auth` へ昇格させてから使う(複製による仕様ドリフトを避ける)。
-- **GH push(MCP ↔ Google Health, 系統 B)には既存の GH OAuth トークンをそのまま再利用する。** web と同一 client(`461731861186-…`)で取得済みの refresh token を共有 KV `TOKENS` から読み、`getAccessToken` で lazy refresh する。**MCP のために GCP コンソールへ追加作業(redirect_uri 登録等)は不要**(これも OAuth 不採用の利点)。
+- **GH push(MCP ↔ Google Health, 系統 B)には既存の GH OAuth トークンをそのまま再利用する。** web と同一 client(`<client-id>`)で取得済みの refresh token を共有 KV `TOKENS` から読み、`getAccessToken` で lazy refresh する。**MCP のために GCP コンソールへ追加作業(redirect_uri 登録等)は不要**(これも OAuth 不採用の利点)。
 - GH トークン失効(系統 B)は read 応答に `getGhAuthError` を反映し、当日 sensing 取得失敗時に「GH 再認証が必要」を Claude へ伝える(§6.4)。
 
 ### 4.5 認可(ツール層)
 
-- MCP の入口は secret で守られ、到達できるのは事実上オーナーのみ。`ALLOWED_EMAIL` は vars に保持するが、入口認証が secret 方式のため **OAuth のような per-claim email 再検証は行わない**(呼び出しに identity が乗らない)。
+- MCP の入口は secret で守られ、到達できるのは事実上オーナーのみ。`ALLOWED_EMAIL` は web だけが持つ。MCP は入口認証が secret 方式のため **OAuth のような per-claim email 再検証は行わない**(呼び出しに identity が乗らない)。
 - 安全側として、**書き込み系は §6 の確認/冪等/soft-guard を必須化**する(誤記録予防は identity ではなく操作セマンティクスで担保)。
 - アノテーション(`readOnlyHint`/`destructiveHint`/`idempotentHint`/`openWorldHint`)は **UX ヒントであり信頼境界ではない**。secret ガードと Zod `safeParse` を必ずサーバ側で実行する。
 
@@ -471,7 +472,6 @@ read は環境を変更しないため冪等の概念対象外。`readOnlyHint:t
 // apps/mcp/wrangler.jsonc(M2 で作成。値は apps/web/wrangler.jsonc と同一 ID を流用)
 {
   "name": "ghsidecar-mcp",
-  "account_id": "2ed52fafd3387679d9b97beadf46abee",
   "main": "src/index.ts",
   "compatibility_date": "2026-05-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -479,26 +479,23 @@ read は環境を変更しないため冪等の概念対象外。`readOnlyHint:t
 
   "d1_databases": [
     { "binding": "DB", "database_name": "ghsidecar",
-      "database_id": "47f59419-a8cb-4537-8047-64b68174e7ca" }
+      "database_id": "<id>" }
     // ★ migrations_dir は付けない(web をスキーマ単一発行者に固定。二重適用防止)
   ],
 
   "kv_namespaces": [
-    { "binding": "TOKENS", "id": "badca286ba87486491a39ca5702d0a1a" },  // GH OAuth token(共有)
-    { "binding": "LOCK",   "id": "fa5e1021b35a4c6b9c485280394a013f" },  // refresh 排他(共有)
-    { "binding": "CACHE",  "id": "cba6bf607b654ff29c874fbaf96cbf88" }   // 任意(共有)
+    { "binding": "TOKENS", "id": "<id>" },  // GH OAuth token(共有)
+    { "binding": "LOCK",   "id": "<id>" },  // refresh 排他(共有)
+    { "binding": "CACHE",  "id": "<id>" }   // 任意(共有)
     // ★ OAUTH_KV は不要(OAuth 不採用 §4.2)
   ],
 
   "vars": {
-    "ALLOWED_EMAIL": "tachibanayu24@gmail.com",
     "FEATURE_GH_NUTRITION_PUSH": "true",
-    "ANTHROPIC_OUTBOUND_CIDR": "160.79.104.0/21",  // 公式追従・ハードコードしない
-    "PUBLIC_ORIGIN": "https://ghsidecar-mcp.tachibanayu24.workers.dev",
-    "GOOGLE_CLIENT_ID": "461731861186-…"
+    "ANTHROPIC_OUTBOUND_CIDR": "160.79.104.0/21"  // 公式追従・ハードコードしない
   }
   // secrets(wrangler secret / .dev.vars・gitignore・非コミット):
-  //   MCP_SHARED_SECRET, GOOGLE_CLIENT_SECRET
+  //   MCP_SHARED_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
   // triggers(cron)は付けない(cron は web 相乗り)
 }
 ```

@@ -245,7 +245,7 @@ I have all the information needed. Now writing the comprehensive design doc.
 
 # Cloudflare アーキテクチャ設計書 — Google Health Sidecar
 
-対象: 単一ユーザー(tachibanayu24@gmail.com)専用のボディメイク用 sidecar アプリ。
+対象: 単一ユーザー(you@example.com)専用のボディメイク用 sidecar アプリ。
 基準日: 2026-05-31。
 本書は当該コードベースを読めない「普段使いの Claude アプリ」がレビューする前提で、判断根拠・代替案・トレードオフ・未決事項を自己完結的に明記する。
 
@@ -555,7 +555,7 @@ CREATE TABLE sync_state (
 // 3) 以降の /api/* は middlewareでCookie JWT検証。不一致なら401→/auth/login
 ```
 
-- **許可ユーザーの固定**: `ALLOWED_EMAIL`(= tachibanayu24@gmail.com)に加え、安定不変な `ALLOWED_SUB`(Google アカウントの subject)も突き合わせる。email は理論上変わりうるので `sub` 併用が堅牢(要件3:完全自分用を厳格化)。
+- **許可ユーザーの固定**: `ALLOWED_EMAIL`(= you@example.com)に加え、安定不変な `ALLOWED_SUB`(Google アカウントの subject)も突き合わせる。email は理論上変わりうるので `sub` 併用が堅牢(要件3:完全自分用を厳格化)。
 - **セッション**: 自前 JWT(署名 secret は `SESSION_SIGNING_KEY`)。Google の ID トークン自体をセッションに使い回さない(短命なため)。`jose` 等で検証。
 - 公開鍵キャッシュ: Google JWKS は KV/メモリに短期キャッシュし、毎回フェッチしない。
 
@@ -717,7 +717,7 @@ CIDR は変わりうるので、**allowlist 値は secret/設定で外出し**�
 
   "vars": {
     // 非秘匿のみvarsへ。秘匿はsecretへ(§6.3)
-    "ALLOWED_EMAIL": "tachibanayu24@gmail.com",
+    "ALLOWED_EMAIL": "you@example.com",
     "ANTHROPIC_CIDR": "160.79.104.0/21"
   }
 }
@@ -834,8 +834,8 @@ I now have all the facts I need. Let me write the design document directly as my
 
 # 設計書: PWA / UI-UX と 人体ヒートマップ + 種目→部位プリセット
 
-対象リポジトリ: `/Users/yuto/Workspace/tachibanayu24/google-health-sidecar`(現状ほぼ空 / git未init)
-作成日: 2026-05-31 / 単一ユーザー(tachibanayu24@gmail.com)専用
+対象リポジトリ: `google-health-sidecar`(現状ほぼ空 / git未init)
+作成日: 2026-05-31 / 単一ユーザー(you@example.com)専用
 スコープ: 要件4(優れたCRUD UI)、5(モバイル最適化PWA)、7(人体ヒートマップ + 種目→部位プリセット)、8(kg/lb両表示)。MCP / GH API / 認証は別パートの設計書で扱う前提で、ここはフロントエンドとデータ可視化に集中する。
 
 ---
@@ -1239,7 +1239,7 @@ I have everything I need. Producing the design doc now.
 
 対象リポジトリ: `google-health-sidecar`(新規・ほぼ空)
 スタック前提: Cloudflare Workers + Hono + D1 + KV、Google OAuth(Pattern B)、PWA、MCP併設
-作成日: 2026-05-31 / オーナー: tachibanayu24@gmail.com(単一ユーザー)
+作成日: 2026-05-31 / オーナー: you@example.com(単一ユーザー)
 
 このドキュメントは、コードベースを読めないレビュアー(普段使いの Claude アプリ)が単独で判断できるよう、根拠・代替案・トレードオフ・未決事項を明示する。スコープは「(A) 筋トレ・ボディメイクの D1 ドメインモデル」「(B) D1 ↔ Google Health(GH)の二層同期規約」「(C) 部位ヒートマップ集計ロジック」「(D) プリセット/テンプレート」「(E) 派生指標・ビュー」の5点。
 
@@ -1578,7 +1578,7 @@ stimulus は絶対値なので部位間・期間で比較するには正規化�
 - **食事プリセットは KV→D1 へ移す**(GH nutrition 書込み解禁で KVワークアラウンドの存在理由が消滅)。
 - 最大の差別化ビューは **体重(GH)× PFC(D1)× トレボリューム(D1)の統合相関** で、これは二層統合の正当化そのもの。
 
-(リポジトリ状態: `/Users/yuto/Workspace/tachibanayu24/google-health-sidecar` は現状 `.design-workflow.js` のみ、git 未init。本ドキュメントはコード生成前の設計フェーズ成果物。)
+(リポジトリ状態: `google-health-sidecar` は現状 `.design-workflow.js` のみ、git 未init。本ドキュメントはコード生成前の設計フェーズ成果物。)
 
 ---
 
@@ -1871,7 +1871,7 @@ google-health-sidecar/
 
 | 面 | 保護方式 | 根拠 |
 |---|---|---|
-| UI(PWA) | **Googleログインゲート** + 許可メール allowlist(`tachibanayu24@gmail.com` のみ) | 要件2/3。Google OIDC でログイン → セッションCookie。メール一致しなければ全拒否 |
+| UI(PWA) | **Googleログインゲート** + 許可メール allowlist(`you@example.com` のみ) | 要件2/3。Google OIDC でログイン → セッションCookie。メール一致しなければ全拒否 |
 | MCP | **URL埋め込み `MCP_SHARED_SECRET` + Anthropic outbound CIDR `160.79.104.0/21` allowlist** | 旧方式継続。Claude.ai は OAuthなしCustom Connector。二重(secret知識 + 送信元IP)で単一ユーザーには十分 |
 | Cron | Cloudflare 内部トリガのみ(外部到達不可) | scheduled handler は公開ルートを持たない |
 

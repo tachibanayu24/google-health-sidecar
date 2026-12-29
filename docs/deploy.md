@@ -7,10 +7,10 @@
 > - ✅ ②GHトークン: 取得済(`tools/.gh-tokens.json`, gitignore)。**access_token は失効しても `_token.ts` が refresh_token で自動更新**するので bootstrap は初回1回でよい
 > - ✅ ③nutrition write: **200 OK 実機確認** → `FEATURE_GH_NUTRITION_PUSH=true` 化済
 > - ✅ ④read mapper: weight/body-fat/sleep/resting-hr/hrv/oxygen/respiratory/steps を実データで確定(§17.5)。残: VO2max(データ無)・skin-temp(ID不明)
-> - ✅ ⑤Cloudflare デプロイ: **完了(2026-06-01)** → https://ghsidecar-web.tachibanayu24.workers.dev
->   - account_id `2ed52fafd3387679d9b97beadf46abee` / D1 `ghsidecar`(migrations 3件適用)/ KV TOKENS・CACHE・LOCK
+> - ✅ ⑤Cloudflare デプロイ: **完了(2026-06-01)** → https://<your-worker>.workers.dev
+>   - account_id `<account-id>` / D1 `ghsidecar`(migrations 3件適用)/ KV TOKENS・CACHE・LOCK
 >   - secrets: GOOGLE_CLIENT_ID・GOOGLE_CLIENT_SECRET・SESSION_SIGNING_KEY 投入済
->   - cron `*/5`(1式に集約。無料プランは account 合計5本上限)/ PUBLIC_ORIGIN 設定済 / KV に gh:refresh_token seed 済
+>   - cron `*/5`(1式に集約。無料プランは account 合計5本上限)/ PUBLIC_ORIGIN 設定済(現在は secret) / KV に gh:refresh_token seed 済
 >   - 残: **GCP OAuth に本番 redirect URI 登録**(下記)→ ログイン動作確認
 
 ## ① GCP(オーナー作業)
@@ -57,8 +57,10 @@ pnpm exec wrangler d1 migrations apply ghsidecar --remote
 pnpm exec wrangler secret put GOOGLE_CLIENT_ID
 pnpm exec wrangler secret put GOOGLE_CLIENT_SECRET
 pnpm exec wrangler secret put SESSION_SIGNING_KEY
+pnpm exec wrangler secret put ALLOWED_EMAIL    # ログインを許可する Google アカウント(未設定なら全員拒否)
+pnpm exec wrangler secret put PUBLIC_ORIGIN    # https://<domain>(GCP に登録した redirect URI のオリジンと一致)
 # pnpm exec wrangler secret put ALLOWED_SUB      # 初回ログイン後の Google subject(任意, 厳格化)
-# vars: wrangler.jsonc に PUBLIC_ORIGIN=https://<domain>、FEATURE_GH_NUTRITION_PUSH=(④の結果)
+# vars: wrangler.jsonc に FEATURE_GH_NUTRITION_PUSH=(④の結果)
 #       ★DEV_AUTH_BYPASS は本番 vars に入れない(localhost限定ガードもあるが二重で)
 # GH トークンを remote KV(TOKENS)へ。必須は refresh_token のみ。
 # expires_at=0 を入れておけば初回アクセス時に access_token を lazy refresh する(②の access は1hで失効するため)。
@@ -67,7 +69,8 @@ pnpm exec wrangler kv key put --remote --binding=TOKENS "gh:expires_at" "0"
 # デプロイ(vite build + wrangler deploy)
 pnpm deploy
 ```
-- account 一覧権限の無いトークンの場合は `wrangler.jsonc` に `"account_id": "<id>"` を追加するか `CLOUDFLARE_ACCOUNT_ID` を export。
+- `account_id` は `wrangler.jsonc` に書かない。アカウントが 1 つなら wrangler がログイン情報から自動で選ぶ。複数ある場合や account 一覧権限の無いトークンの場合は `export CLOUDFLARE_ACCOUNT_ID=<id>` してからデプロイする。
+- var を同名の secret に移すときは、`wrangler.jsonc` から var を消し、`vite build` の後に `wrangler deploy --secrets-file <追跡外のファイル>` で 1 回のデプロイにまとめる(片方だけ反映された時間ができない)。
 - KV キー名は `packages/core/src/auth/tokenStore.ts`(`gh:access_token`/`gh:refresh_token`/`gh:expires_at`)と一致。
 - cron(`wrangler.jsonc` triggers)で daily pull(日3回)+ gh-push retry(30分毎)が自動実行。
 - デプロイ後、`https://<domain>/auth/login` から Google ログイン(dev bypass 無し)で動作確認。

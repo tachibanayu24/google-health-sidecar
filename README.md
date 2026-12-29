@@ -93,7 +93,7 @@ pnpm install
 
 **2. Create the Cloudflare resources**
 
-There are two Workers, `ghsidecar-web` and `ghsidecar-mcp`, which share one D1 database and three KV namespaces. The committed configuration points at the author's deployment, so first change `account_id` to yours in `apps/web/wrangler.jsonc` and `apps/mcp/wrangler.jsonc`. Then:
+There are two Workers, `ghsidecar-web` and `ghsidecar-mcp`, which share one D1 database and three KV namespaces. If your Cloudflare login has access to more than one account, first run `export CLOUDFLARE_ACCOUNT_ID=<your account ID>`. Then:
 
 ```sh
 pnpm --filter @ghs/web exec wrangler login
@@ -103,12 +103,7 @@ pnpm --filter @ghs/web exec wrangler kv namespace create CACHE
 pnpm --filter @ghs/web exec wrangler kv namespace create LOCK
 ```
 
-Replace the remaining values with yours:
-
-| In | Replace |
-|---|---|
-| `apps/web/wrangler.jsonc` and `apps/mcp/wrangler.jsonc` | The D1 `database_id` and the three KV `id`s |
-| `apps/web/wrangler.jsonc` | `ALLOWED_EMAIL` (the one Google account that may sign in), `PUBLIC_ORIGIN` (the web Worker's URL, such as `https://ghsidecar-web.<your subdomain>.workers.dev`) |
+The committed configuration points at the author's database and namespaces, so replace the D1 `database_id` and the three KV `id`s with yours in `apps/web/wrangler.jsonc` and `apps/mcp/wrangler.jsonc`.
 
 `FEATURE_GH_NUTRITION_PUSH` is in both files. Set it to `"false"` in both to keep meals out of Google Health.
 
@@ -116,19 +111,14 @@ Replace the remaining values with yours:
 
 Enable the Google Health API in your Google Cloud project, and create an OAuth client of type "Web application" with two redirect URIs:
 
-- `<PUBLIC_ORIGIN>/auth/callback` for signing in to the app
+- `<PUBLIC_ORIGIN>/auth/callback` for signing in to the app, where `PUBLIC_ORIGIN` is the web Worker's URL, such as `https://ghsidecar-web.<your subdomain>.workers.dev`
 - `http://127.0.0.1:8788/oauth/callback` for the one-time authorization in the next step
 
 Publish the consent screen to production. While it's in testing, the refresh token expires after seven days.
 
 **4. Authorize Google Health**
 
-Put the client in `apps/web/.dev.vars`, which Git ignores:
-
-```
-GOOGLE_CLIENT_ID=...
-GOOGLE_CLIENT_SECRET=...
-```
+Copy `apps/web/.dev.vars.example` to `apps/web/.dev.vars`, which Git ignores, and fill in the client.
 
 ```sh
 GH_NUTRITION_PUSH=1 pnpm --filter @ghs/tools oauth:bootstrap
@@ -142,6 +132,8 @@ Open the printed URL and approve. The tool then prints three `wrangler kv key pu
 pnpm --filter @ghs/web exec wrangler secret put GOOGLE_CLIENT_ID
 pnpm --filter @ghs/web exec wrangler secret put GOOGLE_CLIENT_SECRET
 pnpm --filter @ghs/web exec wrangler secret put SESSION_SIGNING_KEY   # any long random text
+pnpm --filter @ghs/web exec wrangler secret put ALLOWED_EMAIL         # the one Google account that may sign in
+pnpm --filter @ghs/web exec wrangler secret put PUBLIC_ORIGIN         # the web Worker's URL, no trailing slash
 pnpm db:apply:remote   # creates the tables and the exercise catalog
 pnpm --filter @ghs/web run deploy   # not "pnpm deploy", a different command
 ```

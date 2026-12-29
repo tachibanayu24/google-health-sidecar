@@ -1,7 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ghsidecar-web",
-  "account_id": "2ed52fafd3387679d9b97beadf46abee",
   "main": "src/index.ts",
   "compatibility_date": "2026-05-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -29,10 +28,11 @@
   "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "enabled": true },
   "vars": {
-    "ALLOWED_EMAIL": "tachibanayu24@gmail.com",
     // nutrition write は実機 200 OK 確認済(oauth:check)→ 有効化(§5.2)
-    "FEATURE_GH_NUTRITION_PUSH": "true",
-    // OAuth redirect_uri を本番URLに固定(GCP 登録値と完全一致, §6.1)
-    "PUBLIC_ORIGIN": "https://ghsidecar-web.tachibanayu24.workers.dev"
+    "FEATURE_GH_NUTRITION_PUSH": "true"
   }
+  // secret は wrangler secret put で投入(コミットしない):
+  //   ALLOWED_EMAIL        … ログインを許可する Google アカウント(未設定なら全員拒否)
+  //   PUBLIC_ORIGIN        … OAuth redirect_uri を固定する本番 URL(GCP 登録値と完全一致, §6.1)
+  //   GOOGLE_CLIENT_ID/SECRET, SESSION_SIGNING_KEY
 }
