@@ -171,7 +171,7 @@ flowchart LR
 - **Saved first, then sent.** A record goes into D1 before it's sent to Google Health. If sending fails, the record stays and the cron job tries again, giving up after eight failures. Errors that retrying won't fix, such as a missing permission, stop there, and the home screen shows a warning.
 - **Pulling.** The same cron job rereads at least the last three days, since device data can arrive late, and skips records that Logbook sent itself. Pulling down on a screen syncs right away, at most once a minute.
 - **Signing in to the app.** Google sign-in, limited to `ALLOWED_EMAIL`, then a session cookie that lasts 30 days. Set the optional `ALLOWED_SUB` secret to also check the Google account ID.
-- **Access to the MCP server.** Every request needs the shared secret. Requests from outside `ANTHROPIC_OUTBOUND_CIDR` are only logged, unless you set `ENFORCE_IP_ALLOWLIST` to `"true"`.
+- **Access to the MCP server.** Every request needs the shared secret and must come from [Anthropic's outbound IP ranges](https://platform.claude.com/docs/en/api/ip-addresses), listed in `ANTHROPIC_OUTBOUND_CIDR`. To connect from anywhere else, set `ENFORCE_IP_ALLOWLIST` to `"false"` in `apps/mcp/wrangler.jsonc`; requests from other addresses are then only logged.
 
 ```
 apps/web/        the app (React), its API (Hono) and the cron job

@@ -16,7 +16,7 @@
     "@ghs/core": "workspace:*",
     "@tanstack/react-query": "^5.59.0",
     "dayjs": "^1.11.21",
-    "hono": "^4.7.0",
+    "hono": "^4.13.28",
     "html-to-image": "^1.11.13",
     "jose": "^5.9.0",
     "lucide-react": "^0.460.0",

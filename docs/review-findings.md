@@ -220,6 +220,6 @@
 | core util/units の formatDual/convert/toLb が本番未使用 | 未配線は事実だが「kg/lb 併記(要件8)」の将来表示用 API。捏造でなく未配線で、削除すると後で再実装。core 公開数行、実害ゼロ。 |
 | FitbitProvider が全メソッド throw のスタブで未配線 | throw スタブは事実だが既に barrel 非公開で隔離済み。HealthProvider 抽象は GH/fake 注入に実用。33行・実害ゼロで削除価値低。 |
 | apps/mcp(20ツール薄ラッパ)はテスト無し | logMeal/saveWorkout は Schema.shape 再利用 + spread 透過で手動マッピングがほぼ無く、全 write は core テスト済 services 経由。二重テストは過剰(認証境界の純関数テストは別途 P2 で採用)。 |
-| MCP の IPv6 送信元は二次 IP allowlist を素通り | `ip.includes(':')` で allowed=true 固定は事実(isReal)だが一次防御 MCP_SHARED_SECRET は fail-closed・定数時間比較で常時有効。design §6.3 が v6 二次防御を fail-open 前提と確定済み。v6 厳格化は非目標。 |
+| MCP の IPv6 送信元は二次 IP allowlist を素通り | `ip.includes(':')` で allowed=true 固定は事実(isReal)だが一次防御 MCP_SHARED_SECRET は fail-closed・定数時間比較で常時有効。design §6.3 が v6 二次防御を fail-open 前提と確定済み。v6 厳格化は非目標。→ **2026-12-30 に方針変更**: 強制を有効にし、IPv6 は拒否する(design §6.3)。 |
 | MCP 共有 secret が URL クエリ(?key=)に乗りログに残る | URL クエリ経路・observability 有効は事実だが Claude.ai Custom Connector の URL 埋め込み制約は確定事項。mcp-design §541 で既知リスクとして受容済み。secret はローテート可能。コード変更を伴わない運用トレードオフ。 |
 | セッション JWT 検証で署名アルゴリズムを明示固定していない | algorithms 未指定は事実だが検証鍵が対称生バイト列のため非対称 alg-confusion は成立せず、none も jose が拒否。verifyGoogleIdToken は別系統で issuer/audience 固定。実害なし、純粋な defense-in-depth。 |

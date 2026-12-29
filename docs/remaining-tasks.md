@@ -25,7 +25,7 @@
 - `apps/mcp` / `apps/web` の vitest 新規基盤(timingSafeEqual/ipv4InCidr 純関数・認証ゲート 401/403): 認証境界は fail-closed で稼働中。予防的価値が中心のため別途。
 - 食事編集のオフライン退避(delete 成功後 re-log がネット不通だと旧データ喪失): online→途中切断の狭い race。編集を冪等1オペとして outbox 化する設計が要るため別タスク。
 - `active_energy_kcal` の Recovery 画面表示 / `MUSCLE_GROUPS.region` 未使用フィールド削除: UI リデザイン側へ申し送り。
-- 却下 15 件(sleep startAt 未来時刻・IPv6 allowlist 素通り・URL secret・JWT alg 等)は `review-findings.md` 末尾に理由記載。再提起しない。
+- 却下 14 件(sleep startAt 未来時刻・URL secret・JWT alg 等)は `review-findings.md` 末尾に理由記載。再提起しない。
 
 ## 0.1 機能拡張の着手・完了(enhancements.md から移動)
 
