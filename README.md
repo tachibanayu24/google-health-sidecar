@@ -137,9 +137,9 @@ Open the printed URL and approve. The tool then prints three `wrangler kv key pu
 ```sh
 pnpm --filter @ghs/web exec wrangler secret put GOOGLE_CLIENT_ID
 pnpm --filter @ghs/web exec wrangler secret put GOOGLE_CLIENT_SECRET
-pnpm --filter @ghs/web exec wrangler secret put SESSION_SIGNING_KEY   # a long random string
-pnpm db:apply:remote                  # creates the tables and the exercise catalog
-pnpm --filter @ghs/web run deploy     # "run" matters: "pnpm deploy" is a different command
+pnpm --filter @ghs/web exec wrangler secret put SESSION_SIGNING_KEY   # any long random text
+pnpm db:apply:remote   # creates the tables and the exercise catalog
+pnpm --filter @ghs/web run deploy   # not "pnpm deploy", a different command
 ```
 
 Open the URL on your phone, sign in, and add it to the home screen. Set your targets under the gear icon, along with your height, birth year and sex if you want an energy balance.
@@ -147,7 +147,7 @@ Open the URL on your phone, sign in, and add it to the home screen. Set your tar
 **6. Deploy the MCP server** (optional)
 
 ```sh
-pnpm --filter @ghs/mcp exec wrangler secret put MCP_SHARED_SECRET     # a long random string
+pnpm --filter @ghs/mcp exec wrangler secret put MCP_SHARED_SECRET   # any long random text
 pnpm --filter @ghs/mcp exec wrangler secret put GOOGLE_CLIENT_ID
 pnpm --filter @ghs/mcp exec wrangler secret put GOOGLE_CLIENT_SECRET
 pnpm --filter @ghs/mcp run deploy
