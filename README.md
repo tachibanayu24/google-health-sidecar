@@ -9,6 +9,10 @@
   A phone web app and an MCP server on your own Cloudflare account, synced with Google Health.
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
 <p align="center"><img src="docs/hero.webp" width="860" alt="Five Logbook screens: the day's overview, a four-day routine, nutrition against targets, a weekly summary image, and recovery signals"></p>
 
 Logbook is for one person. You deploy your own copy, only your Google account can sign in, and your records are kept in your own database. The app's interface is in Japanese. The screenshots show made-up data.
@@ -222,3 +226,7 @@ pnpm test
 pnpm lint
 pnpm --filter @ghs/web build
 ```
+
+## License
+
+[MIT](LICENSE).
