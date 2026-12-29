@@ -42,19 +42,27 @@ export function buildAuthUrl(opts: {
   return u.toString();
 }
 
+/** 失敗応答のエラーコード(例 invalid_grant, RFC 6749 §5.2)。コードの形でなければ unknown_error。 */
+function oauthErrorCode(json: unknown): string {
+  const parsed = z.object({ error: z.string().regex(/^[a-z_]{1,40}$/) }).safeParse(json);
+  return parsed.success ? parsed.data.error : 'unknown_error';
+}
+
 async function tokenRequest(body: URLSearchParams): Promise<GoogleTokenResponse> {
   const res = await fetch(TOKEN_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
   });
-  const text = await res.text();
+  // 応答の本文にはトークンが入りうる。例外は last_error やログに残るので、本文を含めない。
+  const json: unknown = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new ProviderAuthError(`Google token endpoint ${res.status}: ${text.slice(0, 300)}`);
+    throw new ProviderAuthError(`Google token endpoint ${res.status}: ${oauthErrorCode(json)}`);
   }
-  const parsed = GoogleTokenResponse.safeParse(JSON.parse(text));
+  const parsed = GoogleTokenResponse.safeParse(json);
   if (!parsed.success) {
-    throw new ProviderAuthError(`Unexpected token payload: ${text.slice(0, 300)}`);
+    const fields = parsed.error.issues.map((i) => i.path.join('.') || '(root)').join(', ');
+    throw new ProviderAuthError(`Unexpected token payload: invalid ${fields}`);
   }
   return parsed.data;
 }

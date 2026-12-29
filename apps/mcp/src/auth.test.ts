@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ipv4InCidr, timingSafeEqual } from './auth';
+import { ipv4InCidr, isAllowedIp, timingSafeEqual } from './auth';
 
 describe('timingSafeEqual', () => {
   it('一致で true', () => {
@@ -40,5 +40,41 @@ describe('ipv4InCidr(Anthropic outbound allowlist 用)', () => {
     expect(ipv4InCidr('not-an-ip', '160.79.104.0/21')).toBe(false);
     expect(ipv4InCidr('160.79.104.5', '160.79.104.0/33')).toBe(false);
     expect(ipv4InCidr('1.2.3.256', '1.2.3.0/24')).toBe(false); // オクテット>255
+  });
+  it('プレフィックス長が空・数字以外の CIDR は何にも一致しない', () => {
+    for (const cidr of [
+      '160.79.104.0/',
+      '160.79.104.0/ ',
+      '160.79.104.0',
+      '160.79.104.0/+21',
+      '160.79.104.0/21/0',
+      '160.79.104./21',
+      '/21',
+    ]) {
+      expect(ipv4InCidr('160.79.104.5', cidr), cidr).toBe(false);
+    }
+  });
+});
+
+describe('isAllowedIp', () => {
+  const CIDRS = '160.79.104.0/21, 153.61.208.0/20';
+  it('複数の CIDR のどれかに含まれれば true', () => {
+    for (const ip of ['160.79.104.0', '160.79.111.255', '153.61.208.0', '153.61.223.255']) {
+      expect(isAllowedIp(ip, CIDRS), ip).toBe(true);
+    }
+  });
+  it('どの CIDR にも含まれなければ false', () => {
+    for (const ip of ['160.79.103.255', '160.79.112.0', '153.61.207.255', '153.61.224.0']) {
+      expect(isAllowedIp(ip, CIDRS), ip).toBe(false);
+    }
+  });
+  it('IPv6 と空の IP は false', () => {
+    expect(isAllowedIp('2607:6bc0::1', CIDRS)).toBe(false);
+    expect(isAllowedIp('', CIDRS)).toBe(false);
+  });
+  it('CIDR が未設定・空なら false', () => {
+    for (const cidrs of [undefined, '', ' ', ',']) {
+      expect(isAllowedIp('160.79.104.5', cidrs)).toBe(false);
+    }
   });
 });

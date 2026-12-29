@@ -26,6 +26,8 @@
   // cron 枠は account 合計5本制限 → 式は1本に集約(5分毎)。pull+push+stale を毎回実行(§12.2)。
   // 同期頻度を変えたいときはこの周期だけ変更(枠は1のまま)。GH のデバイス同期遅延的に */5 が実効上限。
   "triggers": { "crons": ["*/5 * * * *"] },
+  // バージョンごとのプレビュー URL は使わないので公開しない。
+  "preview_urls": false,
   "observability": { "enabled": true },
   "vars": {
     // nutrition write は実機 200 OK 確認済(oauth:check)→ 有効化(§5.2)

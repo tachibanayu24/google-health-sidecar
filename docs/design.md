@@ -20,7 +20,7 @@
 7. **重さは「入力された生値+単位」を正本として保存**。kg/lb の往復換算ドリフトを避けるため、保存は `entry_value`+`entry_unit`、`weight_kg` は派生キャッシュ。表示は両単位併記(要件8)。ジムのプレートが kg か lb かを **MVP着手前にオーナーへ確認**して主単位を確定する。
 8. **UIは PWA + モバイル最適化**。React 19 + Vite + Cloudflare Vite Plugin、人体ヒートマップは `body-highlighter`(MIT, framework-agnostic)、種目マスタは `free-exercise-db`(Public Domain, 800+種目)。オフライン下書き(IndexedDB アウトボックス)はジムの電波事情から必須級。
 9. **D1 の交差を踏まえた原子性設計**。D1 はインタラクティブトランザクション非対応で原子性は単一 `db.batch()` のみ。多表書込み(session→exercises→sets)・編集(食事=delete+recreate)は必ず1 batch に収める。外部I/O(GH push)は batch に入れず `gh_sync_state=pending` で別経路 best-effort。
-10. **MCP保護のIP allowlist は「公式ページを唯一の真実とし、ハードコードせず一次防御は secret」**。Anthropic公式(platform.claude.com/docs/en/api/ip-addresses, 確認日2026-05-31)では outbound = `160.79.104.0/21`、inbound = `160.79.104.0/23` + IPv6 `2607:6bc0::/48`、`34.162.x.x/32` 群は廃止済。MCPへ届くのは Anthropic の **outbound** トラフィックなので filter 対象は outbound レンジ。値は変動前提で設定外出し+定期確認、IP全断を避けるため一次防御は `MCP_SHARED_SECRET`(§6.3, §11)。
+10. **MCP保護のIP allowlist は「公式ページを唯一の真実とし、ハードコードせず一次防御は secret」**。Anthropic公式(platform.claude.com/docs/en/api/ip-addresses, 確認日2026-12-30)では outbound = `160.79.104.0/21` と `153.61.208.0/20`、inbound = `160.79.104.0/23` + IPv6 `2607:6bc0::/48`、`34.162.x.x/32` 群は廃止済。MCPへ届くのは Anthropic の **outbound** トラフィックなので filter 対象は outbound レンジ。値は変動前提で設定外出し+定期確認、一次防御は `MCP_SHARED_SECRET`(§6.3, §11)。
 
 ---
 
@@ -97,10 +97,10 @@
 │  Claude.ai   │  + outbound IP      │   └─ scheduled() gh-push retry ───┤(別cronスロットに分離, §12.2)          │
 │  (MCP client)│  (二次防御,設定外出し)└──────────────────────────────────┼────────────────────────────────────────┘
 └──────┬───────┘                                                        │  import
-       │ outbound 160.79.104.0/21   ┌──────────── apps/mcp (MCP Worker) ┼───────────┐
+       │ outbound(§6.3 の CIDR)     ┌──────────── apps/mcp (MCP Worker) ┼───────────┐
        └───────────────────────────▶│  @hono/mcp Streamable HTTP(stateless)         │
                                      │  guard: secret(必須) + outbound IP allowlist  │
-                                     │         (v4 /21 + 将来v6, 公式ページ追従)      │
+                                     │         (v4 のみ許可, 公式ページ追従)          │
                                      │  tools/ (write→Service, read最小, photo)  ────┤
                                      └────────────────────────────────────────────────┘
                                                           │
@@ -303,11 +303,11 @@ UIログインのゲートと GH API アクセスは目的が違うので**二�
 ### 6.3 MCP保護【確定・踏襲 + IP値修正】
 **一次防御 = URL埋め込み `MCP_SHARED_SECRET`。二次防御 = Anthropic outbound IP allowlist。** Claude.aiにはOAuthなしCustom Connector登録。
 
-**IP allowlist の正確化(レビュー critical への対応・出典で再確認)**【確定: 確認日2026-05-31, 出典 platform.claude.com/docs/en/api/ip-addresses】:
+**IP allowlist の正確化(レビュー critical への対応・出典で再確認)**【確定: 確認日2026-12-30, 出典 platform.claude.com/docs/en/api/ip-addresses】:
 - MCPサーバーへ届くのは Anthropic の **outbound**(MCP tool call)トラフィック。よって filter 対象は **outbound レンジ**。
-- 公式現行値: **outbound IPv4 = `160.79.104.0/21`**(これは現行で「使用中」。レビューが「廃止」とした指摘は **inbound/outbound の取り違え**で、実際に廃止されたのは `34.162.x.x/32` 群)。inbound は `160.79.104.0/23` + IPv6 `2607:6bc0::/48`。
-- 公式ページに **outbound の IPv6 は現時点で明記が無い**。将来 outbound v6 が追加・公表される可能性に備え、Worker 側で `CF-Connecting-IP` の v4/v6 双方をパースできる実装にし、v6 レンジが公表されたら設定追加で対応。
-- **運用方針(レビューの健全な指摘は採用)**: IPレンジは変動前提。**Anthropic公式ページを唯一の真実とし、値をハードコードせず secret/設定で外出し+定期確認**。IP変動時に MCP が全断するのを避けるため **一次防御は secret**、allowlist は補助。secret さえ正しければ IP allowlist を一時的に緩めても接続性を維持できる(fail-open は IP のみ、secret は fail-closed)。
+- 公式現行値: **outbound IPv4 = `160.79.104.0/21` と `153.61.208.0/20`**(コネクタは `160.79.104.0/21` と `153.61.216.0/21` から届く。いずれも現行で「使用中」。レビューが「廃止」とした指摘は **inbound/outbound の取り違え**で、実際に廃止されたのは `34.162.x.x/32` 群)。inbound は `160.79.104.0/23` + IPv6 `2607:6bc0::/48`。
+- 公式ページに **outbound の IPv6 は現時点で明記が無い**。IPv6 の送信元は拒否し、outbound v6 が公表されたら判定の実装と設定を追加する。
+- **運用方針(レビューの健全な指摘は採用)**: IPレンジは変動前提。**Anthropic公式ページを唯一の真実とし、値をハードコードせず secret/設定で外出し+定期確認**。**一次防御は secret**、allowlist は補助。本番は `ENFORCE_IP_ALLOWLIST=true` で両方を fail-closed にする。IP変動で接続できなくなったら、`ENFORCE_IP_ALLOWLIST` を一時的に `false` にすれば secret だけで接続を維持できる。
 
 ---
 
@@ -996,7 +996,7 @@ google-health-sidecar/
 | 面 | 保護方式 | 根拠 |
 |---|---|---|
 | UI(PWA) | Google OIDC ログイン + 許可メール/sub allowlist | 要件2/3。一致しなければ全拒否 |
-| MCP | **一次=URL埋め込み `MCP_SHARED_SECRET`(fail-closed)** + 二次=Anthropic outbound IP allowlist(`160.79.104.0/21`, 公式追従, IP変動時は緩めても secret で防御) | 二重(secret知識+送信元IP)で単一ユーザー十分。IP取り違え/変動による全断を回避 |
+| MCP | **一次=URL埋め込み `MCP_SHARED_SECRET`(fail-closed)** + 二次=Anthropic outbound IP allowlist(`160.79.104.0/21,153.61.208.0/20`, 公式追従, 本番は強制。IP変動時は一時的に緩めても secret で防御) | 二重(secret知識+送信元IP)で単一ユーザー十分。IP取り違え/変動による全断を回避 |
 | Cron | Cloudflare内部トリガのみ(外部到達不可) | scheduled handlerは公開ルート無し |
 
 - **GH token保管**: KV(TOKENS)継続。**CF管理のat-rest暗号化に依拠**(アプリ層追加暗号化は当面不要=YAGNI、鍵管理コストが脅威低減に見合わない)。将来verification/多端末化時にWebCrypto封筒暗号化を導入。TOKENS書き込みは `auth/tokenStore` 1ファイルに集約し監査面を絞る。
@@ -1032,7 +1032,7 @@ google-health-sidecar/
   // "r2_buckets": [...] は将来用(進捗写真)にコメント予約
 }
 ```
-apps/mcp の wrangler.jsonc は同じD1/KVバインド + `MCP_SHARED_SECRET`/`ANTHROPIC_OUTBOUND_CIDR`、cron無し。
+apps/mcp の wrangler.jsonc は同じD1/KVバインド + `MCP_SHARED_SECRET`/`ANTHROPIC_OUTBOUND_CIDR`/`ENFORCE_IP_ALLOWLIST`、cron無し。
 
 ### 12.2 daily batch(scheduled)— cron予算と再入(レビュー major への対応)
 **cron予算見積り(概算)**: 読む dataType は daily 系が中心(1日1〜数点)。`pageSize>=1000` が通る(§5.1)ため単一ユーザー1日分は各 dataType ほぼ1ページで完結し、サブリクエストは dataType 数 + interval 集計(steps/active-energy)+ token refresh 程度。Workers のサブリクエスト上限(有料1000)に対し**大幅に余裕**、wall-clock も数秒想定。→ pageSize 拡大で軽くなったため `*/5` 毎回 pull + 当日 interval 集計を回している(§12.2 cron)。
@@ -1185,7 +1185,7 @@ GH 側に push 済みのデータが残ることはあるが、**バックアッ
 | 14 | **UI直接写真解析の主体** | 要判断 | MVPはMCP経由(Claude解析)で割り切り、UIは手入力+プリセット+オートコンプリートで完結。UI直解析はM4+ |
 | 15 | **Cloudflare Access部分採用** | 要判断 | 自前OIDC推奨だが初速重視なら「`/`+`/api`だけAccess、`/mcp`対象外」も成立 |
 | 16 | **GH側削除のミラー反映(soft-reconcile)** | 要判断 | MVPは追加・更新のみ反映、削除は手動で割り切り可。週次soft-reconcileは後付け |
-| 17 | **Anthropic outbound IPレンジの変動/v6** | 【確定: 確認日2026-05-31】outbound IPv4 `160.79.104.0/21`(現行使用中)、v6は未明記 | 公式ページを唯一の真実とし設定外出し+定期確認。一次防御は secret。v6公表時は設定追加 |
+| 17 | **Anthropic outbound IPレンジの変動/v6** | 【確定: 確認日2026-12-30】outbound IPv4 `160.79.104.0/21` と `153.61.208.0/20`(現行使用中)、v6は未明記 | 公式ページを唯一の真実とし設定外出し+定期確認。一次防御は secret。v6公表時は設定追加 |
 | 18 | **D1原子性(batch)とGH push分離** | 【確定】D1はinteractive tx非対応 | 多表書込み/編集=delete+recreate は単一db.batch、派生は再計算、外部I/Oはbatch外best-effort、巨大セッションはbatch分割 |
 | 19 | **二経路(UI/MCP)重複登録** | 要判断 | 業務キーの緩い重複警告をservices層に実装(自動マージはしない)。MCP新規authoring縮小も選択肢 |
 | 20 | **D1読み取りレプリカ整合** | 【確定】レプリカは結果整合 | 当面プライマリのみ(レプリカ無効)。将来有効化はSessions API(withSession+bookmark) |
@@ -1235,7 +1235,7 @@ GH 側に push 済みのデータが残ることはあるが、**バックアッ
 - https://jsr.io/@hono/mcp
 - https://developers.cloudflare.com/workers/vite-plugin/tutorial/ / framework-guides/web-apps/react/
 - https://support.google.com/cloud/answer/15549945
-- https://platform.claude.com/docs/en/api/ip-addresses (確認日2026-05-31: outbound IPv4 160.79.104.0/21, inbound 160.79.104.0/23 + 2607:6bc0::/48, 34.162.x.x/32群は廃止)
+- https://platform.claude.com/docs/en/api/ip-addresses (確認日2026-12-30: outbound IPv4 160.79.104.0/21 と 153.61.208.0/20, inbound 160.79.104.0/23 + 2607:6bc0::/48, 34.162.x.x/32群は廃止)
 
 **PWA / UI / データセット**
 - https://github.com/lahaxearnaud/body-highlighter (MIT, framework-agnostic)
@@ -1253,7 +1253,7 @@ GH 側に push 済みのデータが残ることはあるが、**バックアッ
 
 | 指摘(重大度) | 対応 |
 |---|---|
-| Anthropic CIDR (critical) | §6.3/§11/§3/§14#17 で正確化。公式再確認の結果、現行 outbound は `160.79.104.0/21`(使用中)で、廃止は `34.162.x.x/32` 群(レビューの inbound/outbound 取り違えを是正)。ハードコード回避・secret一次防御・公式追従・v6パース準備を明記 |
+| Anthropic CIDR (critical) | §6.3/§11/§3/§14#17 で正確化。公式再確認の結果、現行 outbound は `160.79.104.0/21`(使用中。2026-12-30 時点では `153.61.208.0/20` も)で、廃止は `34.162.x.x/32` 群(レビューの inbound/outbound 取り違えを是正)。ハードコード回避・secret一次防御・公式追従・v6パース準備を明記 |
 | nutrition write 確度矛盾 (major) | §0/§5.2/§14#1 で【要検証・最重要】に統一格下げ。feature flag化、M0最優先ゲート、403フォールバック本文化 |
 | D1原子性 (major) | §8.5/§14#18 で単一db.batch・派生再計算・外部I/Oのbatch外best-effort・巨大セッションbatch分割を明記 |
 | cron予算/再入 (major) | §12.2/§14#5 でサブリクエスト概算・pull/push別スロット・last_cursor再入・Queues代替を明記 |

@@ -6,6 +6,8 @@
   "compatibility_flags": ["nodejs_compat"],
   // remote MCP サーバ(Claude.ai Custom Connector が接続)。web とは別 Worker・同一 D1/KV 共有(§3, §7)。
   // cron は web 側に集約するためここには持たない。migrations_dir も付けない(web が正本)。assets も無し。
+  // バージョンごとのプレビュー URL は使わないので公開しない。
+  "preview_urls": false,
   "observability": { "enabled": true },
   "d1_databases": [
     {
@@ -23,8 +25,10 @@
     // 食事 nutrition write は web で実機 200 OK 確認済(§5.2)→ MCP からの push も有効。
     "FEATURE_GH_NUTRITION_PUSH": "true",
     // 二次防御: Anthropic outbound IP allowlist(公式追従・変動前提で vars 外出し, §6.3/§9.1)。
-    // 既定は fail-open(レンジ変動での全断回避)。厳格化するなら ENFORCE_IP_ALLOWLIST=true。
-    "ANTHROPIC_OUTBOUND_CIDR": "160.79.104.0/21"
+    // 値は https://platform.claude.com/docs/en/api/ip-addresses の Outbound に合わせる(カンマ区切り)。
+    // コネクタが 403 になったら、ログの ip_not_in_allowlist と公式ページを見比べて更新する。
+    "ANTHROPIC_OUTBOUND_CIDR": "160.79.104.0/21,153.61.208.0/20",
+    "ENFORCE_IP_ALLOWLIST": "true"
   }
   // secret は wrangler secret put で投入(コミットしない):
   //   MCP_SHARED_SECRET    … 一次防御(URL 埋め込み・fail-closed)

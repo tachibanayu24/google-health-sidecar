@@ -10,7 +10,7 @@
 > - **`delete_recent_log`** の `type` は **`meal`/`workout`/`weight`/`blood_pressure`** の4種。直近の定義: ワークアウト=当日 or 最新3件、食事=当日・前日、体重=当日・前日、血圧=当日・前日(D1 のみなので返り値は `{deleted}`)(§5.5-D を体重対応に拡張)。echo→`confirm:true` の二段(§5.5-E/H)。
 > - **`exercise_aliases` 実装済**(migration 0012/0013/0015)。`searchExercises` は **name_en / name_ja / alias 横断**の部分一致(§5.5-F)。`search_exercises` 返却に `muscles:[{muscle, role(primary|secondary|stabilizer), contribution(1.0/0.5/0.25)}]` を含む。
 > - **MCP server instructions** を `McpServer({instructions})` に明文化: 開発者=利用者本人(チャットで改善依頼可)・単位/JST 規約・食事は app/MCP→D1→GH の一方向同期・`ghPushed`/`ghDeleted` の意味・エネルギー収支 ≈ 推定BMR + `get_day.sensing.active_energy_kcal`(GH は活動分のみ)・当日センシングの遅延。
-> - 認証は確定どおり `MCP_SHARED_SECRET`(URL `?key=` / `x-mcp-secret`, 定数時間比較, fail-closed)+ Anthropic outbound IP allowlist(`160.79.104.0/21`, fail-open)。GH push は web と同一 client の refresh token を共有 KV から再利用。
+> - 認証は確定どおり `MCP_SHARED_SECRET`(URL `?key=` / `x-mcp-secret`, 定数時間比較, fail-closed)+ Anthropic outbound IP allowlist(`160.79.104.0/21,153.61.208.0/20`, `ENFORCE_IP_ALLOWLIST=true` で強制)。GH push は web と同一 client の refresh token を共有 KV から再利用。
 
 ---
 
@@ -61,7 +61,7 @@
 ## 2. アーキテクチャ(テキスト図)
 
 ```
-                      outbound 160.79.104.0/21
+                      outbound 160.79.104.0/21, 153.61.208.0/20
                       ?secret=<MCP_SHARED_SECRET>(URL埋め込み, fail-closed)
   ┌─────────────┐   POST /mcp (Streamable HTTP)   ┌──────────────────────────────┐
   │  Claude     │ ──────────────────────────────▶ │  apps/mcp (MCP Worker)        │
@@ -200,8 +200,9 @@ function buildServer(env: Env): McpServer {
 3. MCP Worker のガード(secretAndIpGuard):
    (a) 一次: クエリ/パスの secret を MCP_SHARED_SECRET(Wrangler secret)と定数時間比較。
        不一致 or 欠落 → 401 即時(fail-closed)。これが認証の主体。
-   (b) 二次: 送信元 IP を ANTHROPIC_OUTBOUND_CIDR(vars, 既定 160.79.104.0/21)で照合。
-       範囲外は拒否。ただし IP は変動前提で「緩めても secret で防御」(fail-open は IP のみ)。
+   (b) 二次: 送信元 IP を ANTHROPIC_OUTBOUND_CIDR(vars, カンマ区切り)で照合。
+       ENFORCE_IP_ALLOWLIST=true(本番)なら、範囲外・IPv6・CIDR 未設定や書式不正を 403 で拒否。
+       それ以外の値なら記録だけして通す。
        IP値はハードコードせず vars 外出し+公式ページ定期確認(docs/design.md:307)。
 4. ガード通過 → tools/list を返し、以降の tool 呼び出しを処理。
 ```
@@ -216,9 +217,9 @@ function buildServer(env: Env): McpServer {
 | secret(機密) | `GOOGLE_CLIENT_SECRET`(GH push の系統 B 用、refresh に必要) | Wrangler secret / `.dev.vars` |
 | secret | `GOOGLE_CLIENT_ID`(web と MCP の両方に必要) | Wrangler secret / `.dev.vars` |
 | secret(web のみ) | `ALLOWED_EMAIL`, `PUBLIC_ORIGIN` | Wrangler secret / `.dev.vars`(個人を特定できるためコミットしない) |
-| vars(非機密) | `FEATURE_GH_NUTRITION_PUSH`, `ANTHROPIC_OUTBOUND_CIDR` | `wrangler.jsonc` の `vars` |
+| vars(非機密) | `FEATURE_GH_NUTRITION_PUSH`, `ANTHROPIC_OUTBOUND_CIDR`, `ENFORCE_IP_ALLOWLIST` | `wrangler.jsonc` の `vars` |
 
-IP 値(`160.79.104.0/21`)はハードコードせず `vars` に外出しし、Anthropic 公式ページ(`platform.claude.com/docs/en/api/ip-addresses`)を唯一の真実として定期確認する(`docs/design.md:939` / `docs/design.md:1186`)。
+IP 値(`160.79.104.0/21,153.61.208.0/20`)はハードコードせず `vars` に外出しし、Anthropic 公式ページ(`platform.claude.com/docs/en/api/ip-addresses`)を唯一の真実として定期確認する(`docs/design.md:939` / `docs/design.md:1186`)。
 
 ### 4.4 既存 Google OAuth クライアントの再利用可否
 
@@ -493,7 +494,8 @@ read は環境を変更しないため冪等の概念対象外。`readOnlyHint:t
 
   "vars": {
     "FEATURE_GH_NUTRITION_PUSH": "true",
-    "ANTHROPIC_OUTBOUND_CIDR": "160.79.104.0/21"  // 公式追従・ハードコードしない
+    "ANTHROPIC_OUTBOUND_CIDR": "160.79.104.0/21,153.61.208.0/20",  // 公式追従・ハードコードしない
+    "ENFORCE_IP_ALLOWLIST": "true"
   }
   // secrets(wrangler secret / .dev.vars・gitignore・非コミット):
   //   MCP_SHARED_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
@@ -564,7 +566,7 @@ core 側は既存(`services.integration.test.ts`: logMeal/saveWorkout/deleteMeal
 | `MCP_SHARED_SECRET` が URL に乗る(ログ/履歴に残りうる) | Wrangler secret 管理・定数時間比較・IP allowlist 二次防御。secret は再生成可能な運用 |
 | 共有 KV(TOKENS/LOCK)の lazy refresh 不具合が web/mcp 双方に波及 | core の `getAccessToken` を単一実装に集約・`getGhAuthError` を read 応答に反映 |
 | annotation を信頼境界と誤認 | secret ガード + Zod safeParse をサーバ側で必ず実行(§4.5) |
-| Anthropic outbound IP レンジ変動で全断 | IP 値は vars 外出し・公式追従、一次防御は secret(fail-open は IP のみ) |
+| Anthropic outbound IP レンジ変動で全断 | IP 値は vars 外出し・公式追従、ログの `ip_not_in_allowlist` で検知。復旧までは `ENFORCE_IP_ALLOWLIST` を `false` にして secret だけで守る |
 
 ### 9.2 未決事項(openQuestions)
 

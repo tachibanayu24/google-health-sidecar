@@ -3,7 +3,7 @@
  * 設計: docs/mcp-design.md。web とは別 Worker・同一 D1/KV 共有。全 write は @ghs/core/services 経由(§8.5)。
  *
  * 認証(§4 / §6.3): 一次=URL 埋め込み `MCP_SHARED_SECRET`(fail-closed・定数時間比較)、
- * 二次=Anthropic outbound IP allowlist(既定 fail-open。ENFORCE_IP_ALLOWLIST=true で厳格化)。
+ * 二次=Anthropic outbound IP allowlist(ENFORCE_IP_ALLOWLIST=true で強制。それ以外は記録だけして通す)。
  *
  * M2-a: get_settings 1本で疎通確認。read/write は M2-b 以降で §5.2 のカタログを追加。
  */
@@ -81,7 +81,7 @@ import { StreamableHTTPTransport } from '@hono/mcp';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { ipv4InCidr, timingSafeEqual } from './auth';
+import { isAllowedIp, timingSafeEqual } from './auth';
 
 export interface Env {
   DB: D1Database;
@@ -1248,23 +1248,18 @@ const app = new Hono<{ Bindings: Env }>();
 app.get('/healthz', (c) => c.text('ok'));
 app.get('/', (c) => c.text('Logbook MCP. Connect via /mcp (Streamable HTTP).'));
 
-// 認証ガード(/mcp のみ)。一次 secret は fail-closed、二次 IP は既定 fail-open(§6.3)。
+// 認証ガード(/mcp のみ)。一次 secret は常に fail-closed、二次 IP は ENFORCE_IP_ALLOWLIST=true のとき fail-closed(§6.3)。
 app.use('/mcp', async (c, next) => {
   const provided = c.req.query('key') ?? c.req.header('x-mcp-secret') ?? '';
   const expected = c.env.MCP_SHARED_SECRET ?? '';
   if (!expected || !timingSafeEqual(provided, expected)) {
     return c.json({ error: 'unauthorized' }, 401);
   }
-  const cidr = c.env.ANTHROPIC_OUTBOUND_CIDR;
-  if (cidr) {
-    const ip = c.req.header('cf-connecting-ip') ?? '';
-    const allowed = ip.includes(':') // IPv6 は当面判定対象外(v4 allowlist のみ)
-      ? true
-      : cidr.split(',').some((r) => ipv4InCidr(ip, r.trim()));
-    if (!allowed) {
-      console.warn(JSON.stringify({ evt: 'ip_not_in_allowlist', ip }));
-      if (c.env.ENFORCE_IP_ALLOWLIST === 'true') return c.json({ error: 'forbidden' }, 403);
-    }
+  const ip = c.req.header('cf-connecting-ip') ?? '';
+  if (!isAllowedIp(ip, c.env.ANTHROPIC_OUTBOUND_CIDR)) {
+    const enforced = c.env.ENFORCE_IP_ALLOWLIST === 'true';
+    console.warn(JSON.stringify({ evt: 'ip_not_in_allowlist', ip, enforced }));
+    if (enforced) return c.json({ error: 'forbidden' }, 403);
   }
   await next();
 });

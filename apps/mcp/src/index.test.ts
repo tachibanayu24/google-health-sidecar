@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { REGISTRARS } from './index';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import app, { REGISTRARS } from './index';
 
 /**
  * ツール登録の contract(回帰ガード)。buildServer を機能群の register 関数に分解した際の
@@ -60,5 +60,76 @@ describe('MCP tool registration contract', () => {
     }
     expect(names.length).toBe(EXPECTED_TOOLS.length); // 重複・欠落なし(register 呼び忘れ検出)
     expect([...names].sort()).toEqual([...EXPECTED_TOOLS].sort());
+  });
+});
+
+describe('/mcp の認証ガード', () => {
+  const CIDRS = '160.79.104.0/21,153.61.208.0/20';
+  const request = (
+    env: Record<string, string>,
+    { ip, secret = 'test-secret' }: { ip?: string; secret?: string },
+  ) =>
+    app.request(
+      '/mcp',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          'x-mcp-secret': secret,
+          ...(ip ? { 'cf-connecting-ip': ip } : {}),
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'test', version: '0' },
+          },
+        }),
+      },
+      { MCP_SHARED_SECRET: 'test-secret', ...env },
+    );
+  const enforced = { ENFORCE_IP_ALLOWLIST: 'true', ANTHROPIC_OUTBOUND_CIDR: CIDRS };
+
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('強制時、許可範囲の IP は initialize に応答する', async () => {
+    for (const ip of ['160.79.104.5', '153.61.216.5']) {
+      const res = await request(enforced, { ip });
+      expect(res.status, ip).toBe(200);
+      expect(await res.text()).toContain('"serverInfo"');
+    }
+  });
+  it('強制時、範囲外・IPv6・IP 不明は 403', async () => {
+    for (const ip of ['8.8.8.8', '2607:6bc0::1', undefined]) {
+      expect((await request(enforced, { ip })).status, ip).toBe(403);
+    }
+  });
+  it('強制時、CIDR が未設定・空・書式不正なら 403', async () => {
+    const { ANTHROPIC_OUTBOUND_CIDR: _, ...unset } = enforced;
+    for (const env of [
+      unset,
+      { ...enforced, ANTHROPIC_OUTBOUND_CIDR: '' },
+      { ...enforced, ANTHROPIC_OUTBOUND_CIDR: '160.79.104.0/' },
+    ]) {
+      expect((await request(env, { ip: '160.79.104.5' })).status).toBe(403);
+    }
+  });
+  it('強制しないときは、範囲外を記録して通す', async () => {
+    const res = await request({ ANTHROPIC_OUTBOUND_CIDR: CIDRS }, { ip: '8.8.8.8' });
+    expect(res.status).toBe(200);
+    expect(console.warn).toHaveBeenCalledOnce();
+  });
+  it('シークレットが違えば、許可範囲の IP でも 401', async () => {
+    const res = await request(enforced, { ip: '160.79.104.5', secret: 'wrong' });
+    expect(res.status).toBe(401);
   });
 });
