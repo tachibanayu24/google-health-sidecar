@@ -130,6 +130,23 @@ export async function getWindowSets(db: Db, sinceDate: string): Promise<WindowSe
   );
 }
 
+/** 指定した種目の全セット(期間の制限なし)。PR 検知で過去のベストを求めるために使う。 */
+export async function getSetsForExercises(db: Db, exerciseIds: string[]): Promise<WindowSetRow[]> {
+  if (exerciseIds.length === 0) return [];
+  return db.raw<WindowSetRow>(
+    `SELECT s.id AS session_id, s.date AS session_date, s.bodyweight_kg AS bodyweight_kg,
+            ws.id AS set_id, ws.set_index, ws.set_type, ws.load_mode, ws.entry_value, ws.entry_unit,
+            ws.reps, ws.rpe, ex.id AS exercise_id, ex.load_basis, ex.is_bodyweight, ex.bw_factor
+       FROM workout_sets ws
+       JOIN workout_exercises we ON we.id = ws.workout_exercise_id
+       JOIN workout_sessions s ON s.id = we.session_id
+       JOIN exercises ex ON ex.id = we.exercise_id
+      WHERE we.exercise_id IN (${exerciseIds.map(() => '?').join(',')}) AND s.status != 'stale'
+      ORDER BY s.date, s.id, we.order_index, ws.set_index`,
+    ...exerciseIds,
+  );
+}
+
 // ============ セッション一覧 / 削除 / PR(History 画面) ============
 export interface RecentSessionRow {
   id: string;

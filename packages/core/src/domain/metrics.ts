@@ -45,12 +45,12 @@ export function computeSetVolumeKg(loadKg: number, reps: number | null): number 
 
 /**
  * 推定1RM(kg)。reps<=12 のみ対象、それ超は誤差増のため null(参考値扱い)。
- * 既定 Epley、代替 Brzycki。
+ * 式は settings.e1rm_formula に従う(渡し忘れを防ぐため既定値を持たない)。
  */
 export function computeE1rmKg(
   loadKg: number,
   reps: number | null,
-  formula: E1rmFormula = 'epley',
+  formula: E1rmFormula,
 ): number | null {
   if (reps === null || reps <= 0 || reps > 12 || loadKg <= 0) return null;
   if (reps === 1) return roundTo(loadKg, 2);

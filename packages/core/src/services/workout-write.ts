@@ -1,10 +1,11 @@
 import { insertStmt, runBatch, type Stmt } from '../db/batch-helpers';
 import { ulid } from '../db/ids';
 import { getExerciseMusclesForExercises, resolveExercise } from '../db/repositories/exercises';
+import { getSettings } from '../db/repositories/settings';
 import { markPushFailed, markPushSynced, pendingPushStmt } from '../db/repositories/sync';
+import { getSetsForExercises, type WindowSetRow } from '../db/repositories/workouts';
 import { type LoadMode, MUSCLE_REGION_JA, type SetType, type WeightUnit } from '../domain/enums';
 import {
-  computeE1rmKg,
   computeLoadKg,
   computeSetVolumeKg,
   countsTowardVolume,
@@ -18,6 +19,7 @@ import { nowSec, todayJst } from '../util/date';
 import { errorMessage } from '../util/errors';
 import { toKg } from '../util/units';
 import { type AppContext, getProvider } from './context';
+import { e1rmKgOf } from './set-metrics';
 
 export interface SaveSetInput {
   setType?: SetType;
@@ -115,15 +117,6 @@ export async function saveWorkout(
 
   const stmts: Stmt[] = [];
   let totalVolumeKg = 0;
-  // PR検知用に (exerciseId, set行) を貯める。
-  const prCandidates: Array<{
-    exerciseId: string;
-    setId: string;
-    loadKg: number;
-    reps: number | null;
-    setType: SetType;
-    rpe: number | null;
-  }> = [];
 
   input.exercises.forEach((ex, exIdx) => {
     const meta = metaCache.get(ex.exerciseId)!;
@@ -173,14 +166,6 @@ export async function saveWorkout(
         }),
       );
       if (countsTowardVolume(setType)) totalVolumeKg += computeSetVolumeKg(loadKg, s.reps ?? null);
-      prCandidates.push({
-        exerciseId: ex.exerciseId,
-        setId,
-        loadKg,
-        reps: s.reps ?? null,
-        setType,
-        rpe: s.rpe ?? null,
-      });
     });
   });
 
@@ -224,7 +209,7 @@ export async function saveWorkout(
   await runBatch(ctx.db, stmts); // ★原子的
 
   // 派生: PR検知(保存後・非batch, §8.5)。
-  const newPrs = await detectE1rmPrs(ctx, prCandidates, now);
+  const newPrs = await detectE1rmPrs(ctx, sessionId, [...metaCache.values()], now);
 
   // GH push(best-effort, completed のみ)。成否を ghPushed で返す(food/weight と整合・可視化)。
   let ghPushed = false;
@@ -262,66 +247,59 @@ function buildSummaryNote(input: SaveWorkoutInput, meta: Map<string, Exercise>):
     .join('; ');
 }
 
+/**
+ * 保存したセッションの最良 e1RM を、同じ種目のほかのセッションの最良と比べ、上回れば PR 台帳に記録する。
+ * 比較の相手は台帳の値ではなくセットから計算する(台帳には、記録した時点の計算式の値が残るため)。
+ */
 async function detectE1rmPrs(
   ctx: AppContext,
-  candidates: Array<{
-    exerciseId: string;
-    setId: string;
-    loadKg: number;
-    reps: number | null;
-    setType: SetType;
-    rpe: number | null;
-  }>,
+  sessionId: string,
+  exercises: Exercise[],
   at: number,
 ): Promise<NewPr[]> {
+  const [settings, sets] = await Promise.all([
+    getSettings(ctx.db),
+    getSetsForExercises(
+      ctx.db,
+      exercises.map((e) => e.id),
+    ),
+  ]);
+
   const newPrs: NewPr[] = [];
-  // 種目ごとに最良 e1RM のセットを抽出。
-  const bestByExercise = new Map<
-    string,
-    { setId: string; e1rm: number; setType: SetType; rpe: number | null }
-  >();
-  for (const c of candidates) {
-    const e1rm = computeE1rmKg(c.loadKg, c.reps);
-    if (e1rm == null) continue;
-    const prev = bestByExercise.get(c.exerciseId);
-    if (!prev || e1rm > prev.e1rm)
-      bestByExercise.set(c.exerciseId, { setId: c.setId, e1rm, setType: c.setType, rpe: c.rpe });
-  }
-  for (const [exerciseId, best] of bestByExercise) {
-    const rows = await ctx.db.raw<{ name_ja: string | null; name_en: string; prev: number | null }>(
-      `SELECT ex.name_ja AS name_ja, ex.name_en AS name_en,
-              (SELECT pr.value FROM personal_records pr
-                WHERE pr.exercise_id=ex.id AND pr.record_type='e1rm'
-                ORDER BY pr.value DESC LIMIT 1) AS prev
-         FROM exercises ex WHERE ex.id = ?`,
-      exerciseId,
-    );
-    const row = rows[0];
-    const prevBest = row?.prev ?? 0;
-    if (best.e1rm > prevBest) {
-      const basis = prBasisOf(best.setType, best.rpe);
-      const provisional = isProvisional(basis);
-      await ctx.db.run(
-        `INSERT INTO personal_records (id, exercise_id, record_type, value, unit, is_provisional, pr_basis, achieved_set_id, achieved_at)
-         VALUES (?, ?, 'e1rm', ?, 'kg', ?, ?, ?, ?)`,
-        ulid(),
-        exerciseId,
-        best.e1rm,
-        provisional ? 1 : 0,
-        basis,
-        best.setId,
-        at,
-      );
-      newPrs.push({
-        exerciseId,
-        name: row?.name_ja ?? row?.name_en ?? exerciseId,
-        recordType: 'e1rm',
-        value: Math.round(best.e1rm * 10) / 10,
-        prevValue: row?.prev != null ? Math.round(row.prev * 10) / 10 : null,
-        unit: 'kg',
-        isProvisional: provisional,
-      });
+  for (const exercise of exercises) {
+    let best: { set: WindowSetRow; e1rm: number } | null = null;
+    let prevBest: number | null = null;
+    for (const set of sets) {
+      if (set.exercise_id !== exercise.id || !countsTowardVolume(set.set_type as SetType)) continue;
+      const e1rm = e1rmKgOf(set, settings.e1rm_formula);
+      if (e1rm == null) continue;
+      if (set.session_id !== sessionId) prevBest = Math.max(prevBest ?? 0, e1rm);
+      else if (!best || e1rm > best.e1rm) best = { set, e1rm };
     }
+    if (!best || best.e1rm <= (prevBest ?? 0)) continue;
+
+    const basis = prBasisOf(best.set.set_type as SetType, best.set.rpe);
+    const provisional = isProvisional(basis);
+    await ctx.db.run(
+      `INSERT INTO personal_records (id, exercise_id, record_type, value, unit, is_provisional, pr_basis, achieved_set_id, achieved_at)
+       VALUES (?, ?, 'e1rm', ?, 'kg', ?, ?, ?, ?)`,
+      ulid(),
+      exercise.id,
+      best.e1rm,
+      provisional ? 1 : 0,
+      basis,
+      best.set.set_id,
+      at,
+    );
+    newPrs.push({
+      exerciseId: exercise.id,
+      name: exercise.name_ja ?? exercise.name_en,
+      recordType: 'e1rm',
+      value: Math.round(best.e1rm * 10) / 10,
+      prevValue: prevBest != null ? Math.round(prevBest * 10) / 10 : null,
+      unit: 'kg',
+      isProvisional: provisional,
+    });
   }
   return newPrs;
 }

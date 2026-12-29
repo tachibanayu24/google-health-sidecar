@@ -31,6 +31,7 @@ import { deleteBloodPressure, logBloodPressure } from './blood-pressure';
 import { deleteBodyMetric, logWeight } from './body';
 import type { AppContext } from './context';
 import { deleteMeal, logMeal, logMealFromPreset, saveMealPreset } from './nutrition';
+import { updateSettings } from './settings';
 import { pullActiveEnergyDaily, retryPendingPushes, runDailyPull } from './sync';
 import { getWeeklyReport, getWeekReviewData, saveWeeklyReport } from './weekly-report';
 import {
@@ -292,6 +293,75 @@ describe('saveWorkout', () => {
       r.sessionId,
     );
     expect(s?.title).toBe('PR Day');
+  });
+});
+
+describe('自己ベスト(e1RM PR)の検知', () => {
+  type TestSet = { setType?: 'main' | 'warmup'; kg: number; reps: number };
+  const save = (ctx: AppContext, sets: TestSet[]) =>
+    saveWorkout(ctx, {
+      exercises: [
+        {
+          exerciseId: 'barbell-bench-press',
+          sets: sets.map((s) => ({
+            setType: s.setType ?? 'main',
+            entryValue: s.kg,
+            entryUnit: 'kg' as const,
+            reps: s.reps,
+          })),
+        },
+      ],
+    });
+  const useFormula = (ctx: AppContext, e1rmFormula: 'epley' | 'brzycki') =>
+    updateSettings(ctx, { unitPreference: 'kg', e1rmFormula });
+  const ledger = async (ctx: AppContext) =>
+    (await ctx.db.raw<{ value: number }>('SELECT value FROM personal_records ORDER BY id')).map(
+      (r) => r.value,
+    );
+
+  it('設定の計算式で推定 1RM を計算する', async () => {
+    const epley = makeCtx();
+    await save(epley, [{ kg: 100, reps: 5 }]);
+    expect(await ledger(epley)).toEqual([116.67]);
+
+    const brzycki = makeCtx();
+    await useFormula(brzycki, 'brzycki');
+    const r = await save(brzycki, [{ kg: 100, reps: 5 }]);
+    expect(await ledger(brzycki)).toEqual([112.5]);
+    expect(r.newPrs[0]?.value).toBe(112.5);
+  });
+
+  it('計算式を切り替えた後は、以前のベストも新しい式に揃えて比べる', async () => {
+    const ctx = makeCtx();
+    await save(ctx, [{ kg: 100, reps: 5 }]); // Epley 116.67 / Brzycki 112.5
+    await useFormula(ctx, 'brzycki');
+    // Brzycki 113.63。Epley で残る台帳値 116.67 より低いが、同じ式で比べれば更新
+    const r = await save(ctx, [{ kg: 101, reps: 5 }]);
+    expect(r.newPrs[0]).toMatchObject({ value: 113.6, prevValue: 112.5 });
+    // 同じ記録では更新にならない
+    expect((await save(ctx, [{ kg: 101, reps: 5 }])).newPrs).toEqual([]);
+  });
+
+  it('ウォームアップのセットは判定に含めない', async () => {
+    const ctx = makeCtx();
+    const first = await save(ctx, [{ setType: 'warmup', kg: 120, reps: 5 }]);
+    expect(first.newPrs).toEqual([]);
+    expect(await ledger(ctx)).toEqual([]);
+
+    const r = await save(ctx, [
+      { setType: 'warmup', kg: 120, reps: 5 },
+      { kg: 100, reps: 5 },
+    ]);
+    expect(r.newPrs[0]).toMatchObject({ value: 116.7, prevValue: null });
+  });
+
+  it('セッションを削除すると、残ったセットのベストと比べる', async () => {
+    const ctx = makeCtx();
+    await save(ctx, [{ kg: 100, reps: 5 }]);
+    const best = await save(ctx, [{ kg: 110, reps: 5 }]);
+    await deleteWorkout(ctx, best.sessionId);
+    const r = await save(ctx, [{ kg: 105, reps: 5 }]);
+    expect(r.newPrs[0]).toMatchObject({ value: 122.5, prevValue: 116.7 });
   });
 });
 
