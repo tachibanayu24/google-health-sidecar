@@ -214,7 +214,8 @@ function buildServer(env: Env): McpServer {
 |---|---|---|
 | secret(機密) | `MCP_SHARED_SECRET` | Wrangler secret(`.dev.vars` はローカルのみ・gitignore)。**絶対コミット禁止** |
 | secret(機密) | `GOOGLE_CLIENT_SECRET`(GH push の系統 B 用、refresh に必要) | Wrangler secret / `.dev.vars` |
-| secret(web のみ) | `ALLOWED_EMAIL`, `PUBLIC_ORIGIN`, `GOOGLE_CLIENT_ID` | Wrangler secret / `.dev.vars`(個人を特定できるためコミットしない) |
+| secret | `GOOGLE_CLIENT_ID`(web と MCP の両方に必要) | Wrangler secret / `.dev.vars` |
+| secret(web のみ) | `ALLOWED_EMAIL`, `PUBLIC_ORIGIN` | Wrangler secret / `.dev.vars`(個人を特定できるためコミットしない) |
 | vars(非機密) | `FEATURE_GH_NUTRITION_PUSH`, `ANTHROPIC_OUTBOUND_CIDR` | `wrangler.jsonc` の `vars` |
 
 IP 値(`160.79.104.0/21`)はハードコードせず `vars` に外出しし、Anthropic 公式ページ(`platform.claude.com/docs/en/api/ip-addresses`)を唯一の真実として定期確認する(`docs/design.md:939` / `docs/design.md:1186`)。
