@@ -38,6 +38,14 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           5分毎に同期します。
         </p>
       </Card>
+      <div className="pb-2 text-center">
+        <a
+          href="/auth/logout"
+          className="inline-block px-3 py-2 text-sm text-muted active:text-ink"
+        >
+          ログアウト
+        </a>
+      </div>
     </div>
   );
 }
