@@ -1348,3 +1348,11 @@ GH v4 の**公開 discovery doc**(`https://health.googleapis.com/$discovery/rest
 **同期ヘルスの可視化(2026-06-01)**: KV TTL バグで pull が全滅しても気づけなかった反省から、`gh:auth_error`(invalid_grant 記録)+ `GET /api/sync-status` + Home の警告バナーを追加。再認証要・連続失敗を必ず UI に出す。
 
 **意義**: 「要検証(discovery pin)」とマークしていた最大の実装リスク(特に nutrition write 可否)を**実トークンで完全解消**。GH 連携は read/write 全 dataType が実データで確定。vitest 39 tests で int64文字列/Date型時刻/weightGrams/sleep summary/nutrition payload/interval を回帰固定。
+
+## 18. 喫煙記録
+
+Ploom Counter は保存・訂正・削除時に `POST /api/smoking/sync` を呼びます。この経路だけはログインセッションの代わりに専用の Bearer トークンで認証します。Web Worker の Secret `SMOKING_WRITE_TOKEN` にランダムな32バイト以上の値を16進表記で登録し、Androidの設定に同じ値とWebのオリジンを入力します。未設定または32文字未満なら同期を拒否します。トークンの変更で旧端末の書き込み権限を失効できます。
+
+本文は1〜50件のJSON配列で、各要素は記録ごとに固定の `id`（小文字の16進64文字）、正整数の `revision`、Unix秒の `at` です。削除・除外は `at: null` を送ります。D1では同一IDの大きい版番号だけを反映します。削除後もIDと版番号を保持し、遅れた再送による復活を防ぎます。成功時に `accepted` で受け付けた要素数を返します。
+
+`GET /api/smoking?date=YYYY-MM-DD` は通常のログインが必要です。Webのホーム画面は日本時間の日付で本数と時刻を表示します。Google Healthには送信しません。

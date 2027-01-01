@@ -176,7 +176,18 @@ export function HomeScreen({
         onOpen={onOpenTraining}
       />
 
-      {smoking.data?.logs.length ? (
+      {smoking.isError ? (
+        <Card title="喫煙">
+          <p className="text-sm">記録を取得できませんでした</p>
+          <button
+            type="button"
+            className="text-sm text-accent"
+            onClick={() => void smoking.refetch()}
+          >
+            再読み込み
+          </button>
+        </Card>
+      ) : smoking.data?.logs.length ? (
         <Card
           title="喫煙"
           right={<span className="text-sm font-semibold">{smoking.data.logs.length} 本</span>}

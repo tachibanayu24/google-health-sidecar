@@ -281,3 +281,7 @@
 ## 関連
 - 既存設計: `docs/design.md`(§8.2 PR / §8.3 stimulus / §8.6 将来項目 / §12 cron・通知)、`docs/mcp-design.md`(ツールカタログ)。
 - これらは未着手ストック。着手時は対象案を `docs/remaining-tasks.md` に移し、設計を design.md に昇格させる。
+
+## 喫煙記録の同期
+
+Ploom Counterから受信した記録をホームに日別で表示します。[同期仕様](design.md#18-喫煙記録)に従い、同じ記録の訂正と削除にも対応します。
