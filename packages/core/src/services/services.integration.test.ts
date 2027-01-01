@@ -1106,3 +1106,18 @@ describe('血圧(logBloodPressure / deleteBloodPressure)', () => {
     expect(await deleteBloodPressure(ctx, id)).toEqual({ deleted: false });
   });
 });
+
+it('喫煙記録の再送を重複させず、日付の訂正と削除を反映します', async () => {
+  const { saveSmoking, listSmoking, smokingBatch } = await import('./smoking');
+  const db = makeTestDb();
+  const row = { id: 'a'.repeat(64), revision: 1, at: Date.parse('2026-12-31T14:59:59Z') / 1000 };
+  await saveSmoking(db, [row, row]);
+  expect(await listSmoking(db, '2026-12-31')).toEqual([{ id: row.id, at: row.at }]);
+  const moved = { ...row, revision: 2, at: row.at + 1 };
+  await saveSmoking(db, [moved, row]);
+  expect(await listSmoking(db, '2026-12-31')).toEqual([]);
+  expect(await listSmoking(db, '2027-01-01')).toEqual([{ id: row.id, at: moved.at }]);
+  await saveSmoking(db, [{ ...row, revision: 3, at: null }, moved]);
+  expect(await listSmoking(db, '2027-01-01')).toEqual([]);
+  expect(smokingBatch.safeParse([{ ...row, mac: 'private' }]).success).toBe(false);
+});

@@ -61,6 +61,8 @@ import {
   updateSettings,
   WeekReviewData,
 } from '@ghs/core';
+import { listSmoking } from '@ghs/core/services/smoking';
+import { todayJst } from '@ghs/core/util/date';
 import { Hono } from 'hono';
 import type { HonoEnv } from '../env';
 import { runGhSync } from '../sync';
@@ -602,4 +604,10 @@ api.post('/body/blood-pressure', async (c) => {
       return c.json({ error: 'invalid_input', message: e.message }, 400);
     throw e;
   }
+});
+
+api.get('/smoking', async (c) => {
+  const date = c.req.query('date') ?? todayJst();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.json({ error: 'invalid_date' }, 400);
+  return c.json({ logs: await listSmoking(makeContext(c.env).db, date) });
 });

@@ -132,6 +132,7 @@ export const api = {
   weeklyReports: () => req<{ reports: WeeklyReportSummary[] }>('/weekly-reports'),
   weeklyReport: (weekStart: string) =>
     req<WeeklyReportDetail>(`/weekly-reports/${encodeURIComponent(weekStart)}`),
+  smoking: (date: string) => req<{ logs: { id: string; at: number }[] }>(`/smoking?date=${date}`),
   today: (date?: string) => req<Today>(`/today${date ? `?date=${date}` : ''}`),
   foodAutocomplete: (q: string) =>
     req<{ foods: FoodSuggestion[] }>(`/foods/autocomplete?q=${encodeURIComponent(q)}`),

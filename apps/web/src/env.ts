@@ -14,6 +14,7 @@ export interface Env {
   PUBLIC_ORIGIN?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  SMOKING_WRITE_TOKEN?: string;
   SESSION_SIGNING_KEY?: string;
   ALLOWED_SUB?: string;
   /** ローカル開発のみ。.dev.vars 限定で本番 vars には入れない(§6.1)。 */
