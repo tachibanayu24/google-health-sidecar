@@ -69,6 +69,11 @@ export function HomeScreen({
   const [date, setDate] = useState(todayJst());
   const [shareWeek, setShareWeek] = useState(false);
   const isToday = date === todayJst();
+  const smoking = useQuery({
+    queryKey: ['smoking', date],
+    queryFn: () => api.smoking(date),
+    refetchInterval: isToday ? 60000 : false,
+  });
   const today = useQuery({ queryKey: ['today', date], queryFn: () => api.today(date) });
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   // TrainingGlance 用(トレーニング画面と queryKey 共有 → 二重取得回避)。
@@ -171,6 +176,36 @@ export function HomeScreen({
         onOpen={onOpenTraining}
       />
 
+      {smoking.isError ? (
+        <Card title="喫煙">
+          <p className="text-sm">記録を取得できませんでした</p>
+          <button
+            type="button"
+            className="text-sm text-accent"
+            onClick={() => void smoking.refetch()}
+          >
+            再読み込み
+          </button>
+        </Card>
+      ) : smoking.data?.logs.length ? (
+        <Card
+          title="喫煙"
+          right={<span className="text-sm font-semibold">{smoking.data.logs.length} 本</span>}
+        >
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums text-faint">
+            {smoking.data.logs.map(({ id, at }) => (
+              <time key={id} dateTime={new Date(at * 1000).toISOString()}>
+                {new Date(at * 1000).toLocaleTimeString('ja-JP', {
+                  timeZone: 'Asia/Tokyo',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hourCycle: 'h23',
+                })}
+              </time>
+            ))}
+          </div>
+        </Card>
+      ) : null}
       {!weekly.isLoading && (
         <WeeklyReportEntry
           latest={latestReport}

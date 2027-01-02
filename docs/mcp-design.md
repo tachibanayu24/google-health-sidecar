@@ -622,3 +622,5 @@ core 側は既存(`services.integration.test.ts`: logMeal/saveWorkout/deleteMeal
 ### 横断(全フェーズ)
 
 - [ ] 16. レビュー観点: ①MCP に生 SQL/`db.exec` が無い、②全 write が services 経由、③`ghPushed`/`ghDeleted` を必ず返す、④secret/Zod をサーバ側で必ず実行、⑤秘密が vars/コミットに無い。
+
+喫煙記録の連携はWeb Workerが担当します。MCPに専用トークンや喫煙記録のツールは追加していません。詳細は[設計書](design.md#18-喫煙記録)を参照してください。

@@ -2,6 +2,7 @@ import { makeContext, staleAbandonedSessions } from '@ghs/core';
 import { todayJst } from '@ghs/core/util/date';
 import { Hono } from 'hono';
 import { api } from './api/routes';
+import { smoking } from './api/smoking';
 import { requireAuth } from './auth/gate';
 import { auth } from './auth/routes';
 import type { Env, HonoEnv } from './env';
@@ -15,6 +16,8 @@ app.get('/healthz', (c) => c.json({ ok: true, app: 'logbook', todayJst: todayJst
 app.route('/auth', auth);
 
 // /api/* は認証ゲートの背後(系統A, §6.1)。
+// 喫煙の書き込みだけを専用トークンで認証します。
+app.route('/api/smoking', smoking);
 app.use('/api/*', requireAuth);
 app.route('/api', api);
 
