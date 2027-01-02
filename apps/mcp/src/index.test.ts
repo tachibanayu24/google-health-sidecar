@@ -7,7 +7,7 @@ import app, { REGISTRARS } from './index';
  * 期待集合を変えるとき(ツール追加/削除)はここも更新する=意図的な変更だけが通る。
  */
 const EXPECTED_TOOLS = [
-  // read(19)
+  // read(20)
   'get_settings',
   'get_exercise_history',
   'get_muscle_volume',
@@ -26,6 +26,7 @@ const EXPECTED_TOOLS = [
   'get_meal_recovery_correlation',
   'search_exercises',
   'autocomplete_foods',
+  'get_smoking_daily',
   'get_day',
   // write(12)
   'log_meal',
@@ -50,7 +51,7 @@ const EXPECTED_TOOLS = [
 ];
 
 describe('MCP tool registration contract', () => {
-  it('REGISTRARS は期待36ツールを過不足・重複なく登録する', () => {
+  it('REGISTRARS は期待37ツールを過不足・重複なく登録する', () => {
     const names: string[] = [];
     // registerTool の name だけ記録するモック(コールバックは実行しない=DB/env 不要)。
     const mockServer = { registerTool: (name: string) => names.push(name) };
