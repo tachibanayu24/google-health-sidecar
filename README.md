@@ -62,12 +62,12 @@ Workouts and meals added to Google Health by other apps are not imported. Deleti
 
 ## Using it with an AI assistant
 
-The MCP server has 36 tools: 22 only read, and 14 change something.
+The MCP server has 37 tools: 23 only read, and 14 change something.
 
 | | Tools |
 |---|---|
 | Record | `log_workout` `log_meal` `log_meal_photo` `log_preset` `log_weight` `log_blood_pressure` |
-| Look up | `get_day` `get_recent_sessions` `get_exercise_history` `search_exercises` `autocomplete_foods` `get_settings` |
+| Look up | `get_day` `get_smoking_daily` `get_recent_sessions` `get_exercise_history` `search_exercises` `autocomplete_foods` `get_settings` |
 | Analyze training | `get_muscle_volume` `get_muscle_calendar` `get_training_frequency` `get_recent_prs` `get_plateau_indicators` |
 | Analyze nutrition and recovery | `get_nutrition_status` `get_nutrition_score` `get_readiness` `get_meal_recovery_correlation` |
 | Review the week | `get_weekly_summary` `get_week_review_data` `save_weekly_report` `get_weekly_report` `get_weekly_reports` |

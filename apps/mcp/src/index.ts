@@ -50,6 +50,7 @@ import {
   getWeeklyReport,
   getWeeklySummaryNow,
   getWeekReviewData,
+  jstDatePlusDays,
   jstDaysAgo,
   LogBloodPressureInputSchema,
   LogBloodPressureInputShape,
@@ -77,6 +78,7 @@ import {
   todayJst,
   toKg,
 } from '@ghs/core';
+import { getSmokingDaily, getSmokingFirstDate, listSmoking } from '@ghs/core/services/smoking';
 import { StreamableHTTPTransport } from '@hono/mcp';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Hono } from 'hono';
@@ -144,7 +146,7 @@ async function resolveExerciseId(
 /** リクエスト毎に McpServer を新規生成(ステートレス)。M2-a: get_settings / M2-b: read / M2-c: write。 */
 function buildServer(env: Env): McpServer {
   const server = new McpServer(
-    { name: 'logbook-mcp', version: '0.9.0' },
+    { name: 'logbook-mcp', version: '0.10.0' },
     {
       instructions:
         'Logbook = オーナー1名のボディメイク用ログ(食事/ワークアウト/体重/血圧)+ Google Health センシング。\n' +
@@ -153,7 +155,8 @@ function buildServer(env: Env): McpServer {
         '食事は app→D1→GH の一方向(GH から栄養は読まない)。write の ghPushed / delete の ghDeleted は GH 反映の真偽。冪等は clientRequestId を再利用。\n' +
         'エネルギー収支: 維持カロリー(総消費)は get_nutrition_status の estimatedTdeeKcal(体重トレンド×摂取の逆算)を優先。' +
         '日次の目安は get_day.sensing.active_energy_kcal(活動分)+ BMR(身体プロフィールから get_nutrition_status が Mifflin で算出)。\n' +
-        '当日のセンシング/睡眠は Fitbit→GH ミラーで数時間遅れることがある(前日まではほぼ確定)。',
+        '当日のセンシング/睡眠は Fitbit→GH ミラーで数時間遅れることがある(前日まではほぼ確定)。\n' +
+        '喫煙(加熱式たばこ)は Ploom Counter アプリが 1 本ごとに自動で同期する read 専用の記録(MCP からは書けない)。1日分は get_day.smoking、日別の推移は get_smoking_daily。',
     },
   );
 
@@ -552,10 +555,39 @@ function registerReadTools(server: McpServer, env: Env) {
   );
 
   server.registerTool(
+    'get_smoking_daily',
+    {
+      title: '喫煙本数の日別推移',
+      description: `喫煙(加熱式たばこ)の本数を日別に返す。記録は Ploom Counter アプリが 1 本ごとに自動で同期したもので、MCP からは記録・訂正・削除できない(訂正は本人が Ploom Counter で行う)。引数: days(今日JSTを含む直近の日数。既定14・最大90)。返り値: range{start,end}・recordsSince(記録が残っている最も古い日。1 件も無ければ null)・totalCount(期間の合計本数)・avgPerDay(合計÷日数。小数1桁)・daily[](期間内の全日を古い順に。各 {date, count, firstAt, lastAt}。firstAt/lastAt はその日の最初/最後の 1 本の Unix 秒で、0 本の日は null)。いつ使うか: 本数の推移、減煙の進み具合、就寝前の喫煙(lastAt)と睡眠・HRV・安静時心拍(get_day / get_readiness)の突き合わせに。注意: count=0 は『その日の記録が届いていない』という意味で、吸っていない日と同期漏れの日を区別できない。recordsSince より前の日は記録の開始前なので、0 本とも禁煙とも扱わず、avgPerDay も期間が recordsSince より前にかかるときは参考にしない。当日分は途中経過。1日の各本の時刻は get_day.smoking。Google Health には送っていない D1 のみの記録。`,
+      inputSchema: { days: z.number().int().min(1).max(90).optional() },
+      annotations: READ,
+    },
+    async ({ days }) => {
+      const ctx = makeContext(env);
+      const n = days ?? 14;
+      const end = todayJst();
+      const start = jstDatePlusDays(end, -(n - 1));
+      const [daily, recordsSince] = await Promise.all([
+        getSmokingDaily(ctx.db, start, end),
+        getSmokingFirstDate(ctx.db),
+      ]);
+      const totalCount = daily.reduce((a, d) => a + d.count, 0);
+      return ok({
+        provenance: 'd1_confirmed',
+        range: { start, end },
+        recordsSince,
+        totalCount,
+        avgPerDay: Math.round((totalCount / n) * 10) / 10,
+        daily,
+      });
+    },
+  );
+
+  server.registerTool(
     'get_day',
     {
       title: '日次の俯瞰',
-      description: `指定日(date 省略時は今日JST, YYYY-MM-DD)のその日の全データを1度に返す。返り値: nutrition{totals(kcal/P/F/C・fiber/sugar(g)・sodium(mg)の合算), meals(品目明細)}・workouts(その日のセッション)・body(体重/体脂肪%)・bloodPressure(その日の血圧測定の全件・新しい順。各 {id, measured_at, systolic_mmhg, diastolic_mmhg, pulse_bpm, note}。手入力のみで未測定日は空配列)・sleep(主睡眠の deep/light/rem/awake/efficiency)・sensing(RHR/HRV/SpO2/呼吸/VO2max/歩数/active_energy_kcal)。いつ使うか: 1日の総合評価やエネルギー収支(摂取 vs 消費)に。使い分け: 直近7日の集計は get_weekly_summary、コンディション信号は get_readiness、1種目の時系列は get_exercise_history。注意: 未記録/未取得の項目は null。返り値 sensingProvenance(当日=gh_provisional / 過去日=d1_confirmed)が機械可読の鮮度フラグ。当日指定時 sensing/sleep は Fitbit→GH ミラーで数時間遅れて欠損や暫定値になりうる(前日まではほぼ確定)ので、gh_provisional の欠損を『今日のデータは無い』と権威的事実として断定しないこと。`,
+      description: `指定日(date 省略時は今日JST, YYYY-MM-DD)のその日の全データを1度に返す。返り値: nutrition{totals(kcal/P/F/C・fiber/sugar(g)・sodium(mg)の合算), meals(品目明細)}・workouts(その日のセッション)・body(体重/体脂肪%)・bloodPressure(その日の血圧測定の全件・新しい順。各 {id, measured_at, systolic_mmhg, diastolic_mmhg, pulse_bpm, note}。手入力のみで未測定日は空配列)・smoking{count(その日の喫煙本数), logs(各 1 本の {at}。at は Unix 秒・古い順)}(Ploom Counter アプリからの自動同期。記録が届いていない日は count=0 で、吸っていない日と同期漏れを区別できない。当日は途中経過。日別の推移は get_smoking_daily)・sleep(主睡眠の deep/light/rem/awake/efficiency)・sensing(RHR/HRV/SpO2/呼吸/VO2max/歩数/active_energy_kcal)。いつ使うか: 1日の総合評価やエネルギー収支(摂取 vs 消費)に。使い分け: 直近7日の集計は get_weekly_summary、コンディション信号は get_readiness、1種目の時系列は get_exercise_history。注意: 未記録/未取得の項目は null。返り値 sensingProvenance(当日=gh_provisional / 過去日=d1_confirmed)が機械可読の鮮度フラグ。当日指定時 sensing/sleep は Fitbit→GH ミラーで数時間遅れて欠損や暫定値になりうる(前日まではほぼ確定)ので、gh_provisional の欠損を『今日のデータは無い』と権威的事実として断定しないこと。`,
       inputSchema: {
         date: z
           .string()
@@ -608,6 +640,7 @@ function registerReadTools(server: McpServer, env: Env) {
       // 睡眠サマリ(deep/light/rem/awake/efficiency)。回復分析用。旧 Fitbit MCP の get_sleep 代替。
       const sleep = await getSleepByDate(ctx.db, d);
       const bloodPressure = await getBloodPressureByDate(ctx.db, d);
+      const smokingLogs = (await listSmoking(ctx.db, d)).map((l) => ({ at: l.at }));
       return ok({
         provenance: 'd1_confirmed',
         // 当日は Fitbit→GH ミラー遅延で sensing/sleep が未到達/暫定になりうる(P0-3 正直化)。
@@ -617,6 +650,7 @@ function registerReadTools(server: McpServer, env: Env) {
         workouts,
         body,
         bloodPressure,
+        smoking: { count: smokingLogs.length, logs: smokingLogs },
         sleep,
         sensing,
       });

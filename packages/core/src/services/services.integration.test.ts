@@ -1121,3 +1121,35 @@ it('喫煙記録の再送を重複させず、日付の訂正と削除を反映�
   expect(await listSmoking(db, '2027-01-01')).toEqual([]);
   expect(smokingBatch.safeParse([{ ...row, mac: 'private' }]).success).toBe(false);
 });
+
+it('喫煙記録を期間内の全日について日別に集計し、記録の無い日は 0 本で返します', async () => {
+  const { saveSmoking, getSmokingDaily, getSmokingFirstDate } = await import('./smoking');
+  const db = makeTestDb();
+  expect(await getSmokingFirstDate(db)).toBeNull();
+  const at = (iso: string) => Date.parse(iso) / 1000;
+  const id = (c: string) => c.repeat(64);
+  await saveSmoking(db, [
+    { id: id('a'), revision: 1, at: at('2026-12-30T08:00:00+09:00') },
+    { id: id('b'), revision: 1, at: at('2026-12-30T23:30:00+09:00') },
+    { id: id('c'), revision: 1, at: at('2027-01-01T12:00:00+09:00') },
+    { id: id('d'), revision: 1, at: at('2026-12-29T12:00:00+09:00') },
+    { id: id('e'), revision: 1, at: at('2027-01-01T13:00:00+09:00') },
+  ]);
+  await saveSmoking(db, [{ id: id('e'), revision: 2, at: null }]);
+  expect(await getSmokingFirstDate(db)).toBe('2026-12-29');
+  expect(await getSmokingDaily(db, '2026-12-30', '2027-01-01')).toEqual([
+    {
+      date: '2026-12-30',
+      count: 2,
+      firstAt: at('2026-12-30T08:00:00+09:00'),
+      lastAt: at('2026-12-30T23:30:00+09:00'),
+    },
+    { date: '2026-12-31', count: 0, firstAt: null, lastAt: null },
+    {
+      date: '2027-01-01',
+      count: 1,
+      firstAt: at('2027-01-01T12:00:00+09:00'),
+      lastAt: at('2027-01-01T12:00:00+09:00'),
+    },
+  ]);
+});
